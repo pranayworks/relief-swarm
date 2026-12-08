@@ -13,6 +13,9 @@ SMS provider, and the public dashboard only ever shows counts.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import logging
 import os
 import re
@@ -85,3 +88,64 @@ class SmsGateway:
             if own:
                 await client.aclose()
         return SmsResult(sent=sent, failed=failed, preview=False, recipients=recipients)
+
+
+# ---------------------------------------------------------------------------
+# Inbound SMS SOS: works on 2G when mobile data and the internet are down.
+# Format (any order, any case):  SOS <area> <people> <needs...>
+#   e.g. "SOS Koti 5 water insulin"   "help ameerpet 3 elderly food"
+# ---------------------------------------------------------------------------
+
+NEED_WORDS: dict[str, str] = {
+    "water": "drinking_water", "drinking": "drinking_water", "paani": "drinking_water", "pani": "drinking_water",
+    "food": "food", "khana": "food", "rice": "food",
+    "medicine": "medicine", "medicines": "medicine", "tablets": "medicine", "dawai": "medicine",
+    "insulin": "insulin", "baby": "baby_food", "milk": "baby_food",
+    "pads": "sanitary", "sanitary": "sanitary", "hygiene": "sanitary",
+    "blanket": "blankets", "blankets": "blankets", "clothes": "blankets",
+    "elderly": "elderly", "old": "elderly", "disabled": "elderly", "wheelchair": "elderly",
+    "pregnant": "pregnant", "delivery": "pregnant",
+    "injured": "injured", "injury": "injured", "hurt": "injured", "bleeding": "injured",
+    "pet": "pets", "pets": "pets", "dog": "pets", "cattle": "pets", "cow": "pets",
+    "charge": "power", "charging": "power", "power": "power", "battery": "power",
+}  # fmt: skip
+
+
+@dataclass
+class SmsSos:
+    zone: str | None
+    people: int
+    needs: list[str]
+    text: str
+
+
+def parse_sms_sos(body: str, zones: dict[str, str]) -> SmsSos:
+    """Read a free-form SOS text. ``zones`` maps zone id -> display name."""
+    text = " ".join(body.split())[:300]
+    lower = text.lower()
+    words = re.findall(r"[a-z]+|\d+", lower)
+    zone = None
+    # Longest area name wins, so "LB Nagar" beats "Nagar"-style partial hits.
+    for zone_id, name in sorted(zones.items(), key=lambda kv: -len(kv[1])):
+        variants = {name.lower(), zone_id.replace("_", " ")}
+        if any(re.search(rf"\b{re.escape(v)}\b", lower) for v in variants):
+            zone = zone_id
+            break
+    numbers = [int(w) for w in words if w.isdigit()]
+    people = max(1, min(numbers[0], 10_000)) if numbers else 1
+    needs = list(dict.fromkeys(NEED_WORDS[w] for w in words if w in NEED_WORDS))
+    return SmsSos(zone=zone, people=people, needs=needs, text=text)
+
+
+def twilio_signature(token: str, url: str, params: dict[str, str]) -> str:
+    """Twilio's X-Twilio-Signature: base64(HMAC-SHA1(token, url + sorted key+value))."""
+    payload = url + "".join(k + params[k] for k in sorted(params))
+    digest = hmac.new(token.encode(), payload.encode(), hashlib.sha1).digest()
+    return base64.b64encode(digest).decode()
+
+
+def twiml(message: str) -> str:
+    """Minimal TwiML reply, XML-escaped."""
+    from xml.sax.saxutils import escape
+
+    return f'<?xml version="1.0" encoding="UTF-8"?><Response><Message>{escape(message)}</Message></Response>'

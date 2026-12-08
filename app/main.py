@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import os
 import re
 import sys
 import time
@@ -15,6 +16,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import parse_qs
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
@@ -47,7 +49,7 @@ from app.models import (
 )
 from app.notify import PhoneNotifier
 from app.report import build_report, report_csv
-from app.sms import SmsGateway
+from app.sms import SmsGateway, mask, normalise_phone, parse_sms_sos, twilio_signature, twiml
 from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -580,6 +582,55 @@ def create_app(
             "duplicate": emergency is None,
             "zone": swarm.world.nodes[zone].name,
         }
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker() -> FileResponse:
+        """Offline cache for the citizen help page (root scope so it covers /help)."""
+        return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/sms/info")
+    async def sms_info() -> dict[str, Any]:
+        """Number and format for SOS by plain text message (no internet needed)."""
+        number = os.getenv("SMS_SOS_NUMBER") or (sms.sender if sms.sender and sms.sender.startswith("+") else None)
+        return {"number": number, "format": "SOS <area> <people> <needs>", "example": "SOS Koti 5 water insulin"}
+
+    @app.post("/api/sms/inbound", include_in_schema=False)
+    async def sms_inbound(request: Request) -> Response:
+        """Twilio webhook: an SOS sent as an ordinary SMS from a phone with no data."""
+        raw = (await request.body()).decode("utf-8", errors="replace")
+        params = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+        if sms.token:
+            url = (
+                (app_settings.public_url.rstrip("/") + "/api/sms/inbound")
+                if app_settings.public_url
+                else str(request.url)
+            )
+            given = request.headers.get("x-twilio-signature", "")
+            if not hmac.compare_digest(given, twilio_signature(sms.token, url, params)):
+                raise HTTPException(status_code=403, detail="Invalid signature.")
+        body = params.get("Body", "")[:300]
+        sender = normalise_phone(params.get("From", ""))
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            zones = {z.id: z.name for z in swarm.world.nodes.values()}
+            parsed = parse_sms_sos(body, zones)
+            if parsed.zone is None:
+                names = ", ".join(sorted(zones.values())[:6])
+                reply = (
+                    f"Area not found. Reply like: SOS <area> <people> <needs>. Areas include {names}. Emergency: 112."
+                )
+                return Response(twiml(reply), media_type="application/xml")
+            who = f" (SMS from {mask(sender)})" if sender else " (SMS)"
+            emergency = swarm.raise_sos(parsed.zone, parsed.people, parsed.text + who, needs=parsed.needs)
+            name = swarm.world.nodes[parsed.zone].name
+        flush(swarm)
+        reply = (
+            f"SOS received for {name}"
+            + (" (already being handled)" if emergency is None else "")
+            + (f". Sending: {', '.join(parsed.needs).replace('_', ' ')}" if parsed.needs else "")
+            + ". Stay safe, keep phone on. Emergency: 112."
+        )
+        return Response(twiml(reply), media_type="application/xml")
 
     @app.post("/api/safe", status_code=201)
     async def mark_safe(body: SafeIn, request: Request) -> dict[str, str]:

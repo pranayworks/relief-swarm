@@ -34,6 +34,12 @@
         <li><a href="tel:101"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#flame"/></svg> 101 Fire &amp; rescue</a></li>
         <li><a href="tel:1070"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#siren"/></svg> 1070 Disaster control room</a></li>
       </ul>
+      <p id="net-status" class="net-status" role="status"></p>
+      <div id="offline-box" class="offline-box" hidden>
+        <p><strong>No internet.</strong> <span id="offline-text">Your SOS is saved on this phone and will send by itself as soon as any signal returns.</span></p>
+        <a id="sms-link" class="btn btn-danger" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg> Send now by text message</a>
+        <p class="hint" id="sms-hint">Text messages work on a weak 2G signal. Format: <code>SOS area people needs</code>, e.g. <code>SOS Koti 5 water insulin</code>.</p>
+      </div>
       <form id="sos" class="stack" novalidate>
         <button type="button" class="btn" id="sos-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Use my location</button>
         <p class="hint" id="sos-where">Or choose your area:</p>

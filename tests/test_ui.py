@@ -19,7 +19,7 @@ PAGES = {
     "/alerts": "help.html",
     "/report": "report.html",
 }
-SCRIPTS = ["app.js", "driver.js", "help.js", "report.js"]
+SCRIPTS = ["app.js", "driver.js", "help.js", "report.js", "sw.js"]
 
 
 @pytest.fixture

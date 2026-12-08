@@ -12,5 +12,7 @@ services:
         sync: false
       - key: PUBLIC_URL # your https://....onrender.com link (set after first deploy)
         sync: false
+      - key: SMS_SOS_NUMBER # number citizens text "SOS <area> <people> <needs>" to (optional)
+        sync: false
       - key: BACKGROUND_TICK_SECONDS
         value: "10"

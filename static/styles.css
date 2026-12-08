@@ -333,6 +333,11 @@ body.comms-hidden .comms { transform: translateX(100%); opacity: 0; pointer-even
 .need:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .helplines { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .helplines a { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-weight: 700; text-decoration: none; font-size: .85rem; }
+.net-status { font-size: .8rem; font-weight: 700; margin: 0 0 8px; }
+.net-status.on { color: var(--ok); }
+.net-status.off { color: var(--danger); }
+.offline-box { border: 2px solid var(--danger); background: var(--danger-soft); border-radius: 12px; padding: 12px; display: grid; gap: 8px; margin-bottom: 12px; }
+.offline-box code { background: var(--surface); padding: 1px 5px; border-radius: 5px; }
 .stop-row { margin-top: 14px; }
 .footer { padding: 12px 24px 24px; color: var(--muted); font-size: .8rem; }
 @media (prefers-reduced-motion: reduce) { .panel-body, .chev, .shell, .comms, .nav-arrow { transition: none; } }

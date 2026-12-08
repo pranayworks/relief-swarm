@@ -75,13 +75,82 @@ async function loadShelters() {
   } catch { say("Couldn't load shelters.", "error"); }
 }
 
+// ---- Offline SOS: save on the phone, retry automatically, or send as a text message ----
+const QUEUE_KEY = "reliefswarm.sosQueue";
+const SMS_WORDS = { drinking_water: "water", food: "food", medicine: "medicine", insulin: "insulin", baby_food: "baby",
+  sanitary: "pads", blankets: "blankets", elderly: "elderly", pregnant: "pregnant", injured: "injured", pets: "pets", power: "charging" };
+
+function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ } }
+function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+
+function smsText(body) {
+  const select = $("sos-zone");
+  const area = select.selectedOptions[0]?.textContent || "";
+  const where = body.lat !== undefined ? `${area} GPS ${body.lat.toFixed(4)},${body.lon.toFixed(4)}` : area;
+  return ["SOS", where, body.people, ...(body.needs || []).map((n) => SMS_WORDS[n] || n), body.message].filter(Boolean).join(" ").slice(0, 300);
+}
+
+function goOffline(body) {
+  const { photo, ...rest } = body;  // photos are too big to keep or text
+  const queue = load(QUEUE_KEY, []);
+  queue.push({ ...rest, saved: Date.now() });
+  store(QUEUE_KEY, queue.slice(-5));
+  const info = load("reliefswarm.smsInfo", {});
+  const link = $("sms-link");
+  if (info.number) {
+    link.href = `sms:${info.number}?body=${encodeURIComponent(smsText(body))}`;
+    link.hidden = false;
+  }
+  $("offline-box").hidden = false;
+  say(info.number ? "No internet: SOS saved. Tap 'Send now by text message' to send it by SMS."
+    : "No internet: SOS saved and will send automatically. If you can, call 112.", "error");
+  showNetwork();
+}
+
+async function flushQueue() {
+  const queue = load(QUEUE_KEY, []);
+  if (!queue.length || !navigator.onLine) return;
+  const left = [];
+  for (const item of queue) {
+    const { saved, ...body } = item;
+    try { await post("/api/sos", body); } catch (err) { if (err instanceof TypeError) left.push(item); }
+  }
+  store(QUEUE_KEY, left);
+  if (left.length < queue.length) {
+    $("offline-box").hidden = true;
+    say(`Signal back: ${queue.length - left.length} saved SOS sent to the control room.`, "success");
+  }
+  showNetwork();
+}
+
+function showNetwork() {
+  const waiting = load(QUEUE_KEY, []).length;
+  $("net-status").textContent = navigator.onLine
+    ? (waiting ? `Online · sending ${waiting} saved SOS…` : "Online")
+    : `Offline${waiting ? ` · ${waiting} SOS saved, will send when signal returns` : " · you can still fill in an SOS"}`;
+  $("net-status").className = `net-status ${navigator.onLine ? "on" : "off"}`;
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  window.addEventListener("online", flushQueue);
+  window.addEventListener("offline", showNetwork);
+  setInterval(flushQueue, 30000);
+  showNetwork();
+  fetch("/api/sms/info").then((r) => r.json()).then((info) => store("reliefswarm.smsInfo", info)).catch(() => {});
   try {
-    const state = await (await fetch("/api/state")).json();
+    const cached = load("reliefswarm.helpState", null);
+    let state;
+    try {
+      state = await (await fetch("/api/state")).json();
+      store("reliefswarm.helpState", { city: { name: state.city.name, languages: state.city.languages },
+        zones: state.zones.map((z) => ({ id: z.id, name: z.name })) });
+    } catch (err) { if (!cached) throw err; state = cached; }
     $("city").textContent = state.city.name;
     const zones = [...state.zones].sort((a, b) => a.name.localeCompare(b.name));
     for (const id of ["sos-zone", "safe-zone", "zone"]) $(id).replaceChildren(...zones.map((z) => el("option", { value: z.id, text: z.name })));
     $("lang").replaceChildren(...["English", ...state.city.languages].map((l) => el("option", { value: l, text: l })));
+    flushQueue();
   } catch { say("Couldn't load areas. Check your connection.", "error"); }
 
   for (const tab of ["sos", "safe", "shelter", "sms"]) $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
@@ -104,7 +173,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         ...(here.lat !== null ? { lat: here.lat, lon: here.lon } : { zone: $("sos-zone").value }),
         ...(file ? { photo: await shrinkImage(file) } : {}),
       };
-      const res = await post("/api/sos", body);
+      if (!navigator.onLine) { goOffline(body); return; }
+      let res;
+      try { res = await post("/api/sos", body); } catch (err) {
+        if (err instanceof TypeError) { goOffline(body); return; }  // network failure, not a server refusal
+        throw err;
+      }
       say(res.duplicate ? `An SOS for ${res.zone} is already with the control room. Help is being arranged.` :
         `SOS sent for ${res.zone}. The control room has been alerted. Stay where it's safe and keep your phone on.`, "success");
     } catch (err) { say(err.message, "error"); } finally { button.disabled = false; }
