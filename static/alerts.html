@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign up for free flood SMS alerts for your area.">
+  <title>Flood SMS alerts · ReliefSwarm</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/alerts.js" defer></script>
+</head>
+<body class="driver">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div><h1>Flood SMS alerts</h1><p class="tagline">Free warnings for your area in <span id="city">your city</span></p></div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1" class="driver-main">
+    <section class="panel" aria-labelledby="signup-title">
+      <h2 id="signup-title">Get alerts on your phone</h2>
+      <form id="signup" class="stack" novalidate>
+        <label for="phone">Mobile number</label>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="98xxxxxx10" required>
+        <label for="zone">Your area</label>
+        <select id="zone" required></select>
+        <label for="lang">Language</label>
+        <select id="lang"></select>
+        <label class="consent"><input id="consent" type="checkbox"> I agree to receive flood alert SMS. Reply or come back here to stop.</label>
+        <button type="submit" class="btn btn-primary">Sign me up</button>
+      </form>
+      <p id="msg" class="form-status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel" aria-labelledby="stop-title">
+      <h2 id="stop-title">Stop alerts</h2>
+      <form id="stop" class="composer-row" novalidate>
+        <label for="stop-phone" class="visually-hidden">Mobile number</label>
+        <input id="stop-phone" type="tel" inputmode="tel" maxlength="16" placeholder="Your mobile number">
+        <button type="submit" class="btn">Unsubscribe</button>
+      </form>
+    </section>
+    <p class="muted small">Your number is used only to send flood alerts and is never shown publicly. Emergency? Dial 112.</p>
+  </main>
+</body>
+</html>

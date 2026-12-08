@@ -253,6 +253,16 @@ class AvailabilityIn(BaseModel):
     available: bool
 
 
+class SubscriberIn(BaseModel):
+    phone: str = Field(min_length=8, max_length=20, pattern=r"^[+0-9 ()-]+$")
+    zone: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    language: str = Field(default="English", max_length=20, pattern=r"^[A-Za-z]+$")
+
+
+class UnsubscribeIn(BaseModel):
+    phone: str = Field(min_length=8, max_length=20, pattern=r"^[+0-9 ()-]+$")
+
+
 class CityIn(BaseModel):
     name: str = Field(min_length=2, max_length=80, pattern=r"^[^<>{}\\]+$")
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")  # ISO code, e.g. "IN"

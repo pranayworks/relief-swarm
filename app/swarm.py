@@ -36,6 +36,7 @@ from app.models import (
     VehiclePhase,
 )
 from app.roads import RoadGeometry
+from app.sms import normalise_phone
 from app.world import World
 
 _PRIORITY = {"critical": Priority.CRITICAL, "high": Priority.HIGH, "normal": Priority.NORMAL}
@@ -363,6 +364,44 @@ class Swarm:
             row["vehicles"].append(v.id)
         return sorted(board.values(), key=lambda r: (-len(r["vehicles"]), r["name"]))
 
+    # ------------------------------------------------------------------ #
+    # Public SMS alerts
+    # ------------------------------------------------------------------ #
+    def subscribe(self, phone: str, zone: str, language: str) -> str:
+        if zone not in self.world.nodes:
+            raise UnknownZoneError(f"unknown area '{zone}'")
+        number = normalise_phone(phone)
+        if number is None:
+            raise UnknownZoneError("that doesn't look like a valid mobile number")
+        if len(self.world.subscribers) >= 5000 and number not in self.world.subscribers:
+            raise UnknownZoneError("subscriber list is full")
+        self.world.subscribers[number] = {"zone": zone, "language": language}
+        return number
+
+    def unsubscribe(self, phone: str) -> bool:
+        number = normalise_phone(phone)
+        return bool(number and self.world.subscribers.pop(number, None))
+
+    def subscriber_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for info in self.world.subscribers.values():
+            counts[info["zone"]] = counts.get(info["zone"], 0) + 1
+        return counts
+
+    def affected_zones(self) -> list[str]:
+        return [n.id for n in self.world.nodes.values() if n.hazard >= 0.5 or n.predicted_hazard >= 0.8]
+
+    def sms_batch(self, alerts: list[dict[str, str]]) -> list[tuple[str, str]]:
+        """(phone, text) for every subscriber in an affected area (everyone if no area is affected)."""
+        by_language = {a["language"]: a["text"] for a in alerts}
+        english = by_language.get("English") or next(iter(by_language.values()), "")
+        affected = set(self.affected_zones()) or set(self.world.nodes)
+        return [
+            (phone, by_language.get(info["language"], english))
+            for phone, info in self.world.subscribers.items()
+            if info["zone"] in affected
+        ]
+
     def drain_outbox(self) -> list[dict[str, str]]:
         pending, self.world.outbox = self.world.outbox, []
         return pending
@@ -512,6 +551,7 @@ class Swarm:
                     "load": dict(v.load),
                     "km_travelled": round(v.km_travelled, 1),
                     "gps": list(v.gps) if v.gps and self.fleet.is_tracked(v) else None,
+                    "speed": v.km_per_tick,
                     "last_heard": w.last_heard.get(v.id),
                     "available": v.available,
                     "eta_min": self._eta(v),
@@ -583,6 +623,11 @@ class Swarm:
             "messages": [_message_dict(m) for m in list(w.messages)[-80:]],
             "fleet_board": self.fleet_board(),
             "quick_replies": QUICK_REPLIES,
+            "subscribers": {
+                "total": len(w.subscribers),
+                "by_zone": self.subscriber_counts(),
+                "affected": self.affected_zones(),
+            },
             "deliveries": self.delivery_log(),
         }
 

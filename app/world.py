@@ -32,6 +32,7 @@ class World:
     outbox: list[dict[str, str]] = field(default_factory=list)  # phone notifications to send
     messages: deque[Message] = field(default_factory=lambda: deque(maxlen=MAX_MESSAGES))
     last_heard: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of last message / GPS
+    subscribers: dict[str, dict[str, str]] = field(default_factory=dict)  # phone -> {zone, language}; never public
     city: CityScenario | None = None
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)

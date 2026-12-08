@@ -39,13 +39,18 @@ from app.models import (
     RoadIn,
     SosIn,
     StockIn,
+    SubscriberIn,
+    UnsubscribeIn,
 )
 from app.notify import PhoneNotifier
+from app.sms import SmsGateway
 from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_BODY_BYTES = 8_192
-AI_PATHS = frozenset({"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert", "/api/city"})
+AI_PATHS = frozenset(
+    {"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert", "/api/city", "/api/subscribers"}
+)
 AI_CALLS_PER_MINUTE = 10
 
 
@@ -133,6 +138,8 @@ def create_app(
     app_settings: Settings = settings, *, live_weather: bool | None = None, mode: str | None = None
 ) -> FastAPI:
     background: set[asyncio.Task[Any]] = set()
+    sms = SmsGateway()
+    last_alert: dict[str, Any] = {}
     notifier = PhoneNotifier(app_settings)
 
     def spawn(coro: Any) -> None:
@@ -243,6 +250,7 @@ def create_app(
             snap = swarm.snapshot()
         flush(swarm)
         snap["phone_push"] = notifier.enabled
+        snap["sms_enabled"] = sms.enabled
         return snap
 
     # ------------------------------ API ------------------------------- #
@@ -327,7 +335,10 @@ def create_app(
         swarm = swarm_of(request)
         async with swarm.lock:
             await swarm.sync_clock()
-        return await swarm.public_alert()
+        alert = await swarm.public_alert()
+        last_alert.clear()
+        last_alert.update(alert)
+        return alert
 
     @app.post("/api/suppliers/{supplier_id}/stock", dependencies=[Depends(ops_guard)])
     async def set_stock(supplier_id: str, body: StockIn, request: Request) -> dict[str, Any]:
@@ -456,6 +467,47 @@ def create_app(
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"available": body.available}
+
+    @app.post("/api/subscribers", status_code=201)
+    async def subscribe(body: SubscriberIn, request: Request) -> dict[str, str]:
+        """Citizen signs up for flood SMS alerts for an area (public, rate limited)."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                swarm.subscribe(body.phone, body.zone, body.language)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"status": "subscribed"}
+
+    @app.post("/api/subscribers/remove")
+    async def unsubscribe(body: UnsubscribeIn, request: Request) -> dict[str, bool]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            return {"removed": swarm.unsubscribe(body.phone)}
+
+    @app.post("/api/alert/sms", dependencies=[Depends(ops_guard)])
+    async def send_alert_sms(request: Request) -> dict[str, Any]:
+        """Send the latest drafted public alert by SMS to subscribers in affected areas."""
+        swarm = swarm_of(request)
+        if not last_alert.get("alerts"):
+            async with swarm.lock:
+                await swarm.sync_clock()
+            last_alert.update(await swarm.public_alert())
+        async with swarm.lock:
+            batch = swarm.sms_batch(last_alert["alerts"])
+        result = await sms.send_many(batch)
+        mode = (
+            "preview (SMS provider not configured)" if result.preview else f"{result.sent} sent, {result.failed} failed"
+        )
+        swarm.world.log("Swarm", "alert", f"Public SMS alert to {len(batch)} subscriber(s): {mode}.")
+        return {
+            "recipients": len(batch), "sent": result.sent, "failed": result.failed,
+            "preview": result.preview, "sample": result.recipients[:5],
+        }  # fmt: skip
+
+    @app.get("/alerts", include_in_schema=False)
+    async def alerts_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "alerts.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/geometry")
     async def geometry(request: Request) -> dict[str, Any]:

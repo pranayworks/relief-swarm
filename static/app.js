@@ -258,19 +258,44 @@ function rotateArrow(entry) {
   entry.arrow.style.transform = `rotate(${entry.heading - mapState.map.getBearing() - 90}deg)`;
 }
 
-function animateMarker(entry, to) {
-  const from = entry.marker.getLngLat();
-  if (REDUCED_MOTION || !from) { entry.marker.setLngLat(to); return; }
-  const start = performance.now();
-  const duration = 1800;
-  cancelAnimationFrame(entry.frame);
-  const stepFrame = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    entry.marker.setLngLat([from.lng + (to[0] - from.lng) * t, from.lat + (to[1] - from.lat) * t]);
-    if (t < 1) entry.frame = requestAnimationFrame(stepFrame);
-  };
-  entry.frame = requestAnimationFrame(stepFrame);
+function roadKm(a, b) {
+  const road = state.roads.find((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+  return road ? road.km : distKm(...[a, b].map((id) => { const z = state.zones.get(id); return [z.lat, z.lon]; }));
 }
+
+// Dead reckoning: where the vehicle is *now*, from its last reported position, speed and the real road shape.
+function predict(model, now) {
+  if (model.gps) return { point: model.gps, heading: model.gpsHeading };
+  const zone = state.zones.get(model.zone);
+  if (!zone) return null;
+  if (!model.next) return { point: [zone.lat, zone.lon], heading: null };
+  const elapsedTicks = Math.min(3, Math.max(0, (now - model.received) / (model.secPerTick * 1000)));
+  let travel = model.progress + model.speed * elapsedTicks;
+  const chain = [model.zone, ...model.path];
+  for (let i = 0; i < chain.length - 1; i += 1) {
+    const km = roadKm(chain[i], chain[i + 1]) || 0.001;
+    if (travel <= km || i === chain.length - 2) return along(shapeFor(chain[i], chain[i + 1]), Math.min(1, travel / km));
+    travel -= km;
+  }
+  return { point: [zone.lat, zone.lon], heading: null };
+}
+
+function motionLoop(now) {
+  if (mapState.map && mapState.vehicles.size && !document.hidden) {
+    mapState.vehicles.forEach((entry, id) => {
+      if (!entry.model) return;
+      const p = REDUCED_MOTION ? entry.snapshotPlace : predict(entry.model, now);
+      if (!p) return;
+      entry.marker.setLngLat(ll(p.point));
+      if (p.heading !== null && p.heading !== undefined) entry.heading = p.heading;
+      else if (!entry.model.next && !entry.model.gps) entry.heading = null;
+      rotateArrow(entry);
+      if (mapState.follow === id) mapState.map.setCenter(ll(p.point));
+    });
+  }
+  requestAnimationFrame(motionLoop);
+}
+requestAnimationFrame(motionLoop);
 
 function drawVehicles(vehicles) {
   const routes = [];
@@ -287,17 +312,19 @@ function drawVehicles(vehicles) {
       box.addEventListener("click", () => selectVehicle(v.id));
       box.addEventListener("keydown", (e) => { if (e.key === "Enter") selectVehicle(v.id); });
       const marker = new maplibregl.Marker({ element: box, anchor: "left", offset: [-12, 0] }).setLngLat(lngLat).addTo(mapState.map);
-      entry = { marker, box, arrow, label, heading: null, frame: 0 };
+      entry = { marker, box, arrow, label, heading: null };
       mapState.vehicles.set(v.id, entry);
-    } else {
-      animateMarker(entry, lngLat);
     }
+    entry.snapshotPlace = place;
+    entry.model = {
+      zone: v.zone, next: v.next, path: v.path, progress: v.progress_km, speed: v.speed,
+      gps: v.gps, gpsHeading: place.heading, received: performance.now(), secPerTick: state.secondsPerTick || 2,
+    };
     entry.heading = place.heading;
     v.heading = place.heading;
     rotateArrow(entry);
     const dir = place.heading === null ? "" : ` ➜ ${compassOf(place.heading)}`;
     entry.label.textContent = `${v.id}${dir}${v.eta_min !== null && v.eta_min !== undefined ? ` · ${v.eta_min}′` : ""}${v.available ? "" : " · off duty"}`;
-    if (mapState.follow === v.id) mapState.map.easeTo({ center: lngLat, duration: 1500 });
     entry.box.classList.toggle("veh-idle", v.phase === "idle");
     entry.box.classList.toggle("veh-off", !v.available);
     entry.box.classList.toggle("veh-gps", Boolean(v.gps));
@@ -444,6 +471,8 @@ function initSelects(s) {
   $("sos-zone").replaceChildren(...zoneOptions((z) => z.shelter), ...zoneOptions((z) => !z.shelter));
   const example = s.zones.find((z) => z.shelter) || s.zones[0];
   $("nl-text").placeholder = `e.g. Urgent: 300 water bottles and 60 medical kits for the ${example.name} shelter`;
+  $("sub-zone").replaceChildren(...zoneOptions(() => true));
+  $("sub-lang").replaceChildren(...["English", ...s.city.languages].map((l) => el("option", { value: l, text: l })));
   $("s-supplier").replaceChildren(...s.suppliers.map((sup) => el("option", { value: sup.id, text: sup.name })));
 }
 
@@ -453,6 +482,7 @@ async function render(s) {
   state.roads = s.roads;
   if (!state.initialised) initSelects(s);
   state.lookahead = s.lookahead_minutes;
+  state.secondsPerTick = s.seconds_per_tick;
   renderCity(s.city);
   renderMode(s.mode);
   renderMetrics(s);
@@ -462,6 +492,7 @@ async function render(s) {
   renderTables(s);
   renderNeeds(s.needs, s.deliveries);
   renderComms(s);
+  renderSubscribers(s);
   renderEvents(s.events);
   handleEmergencies(s.emergencies);
   if (s.sitrep && !$("sitrep").dataset.tick) showSitrep(s.sitrep);
@@ -493,6 +524,7 @@ function renderCity(city) {
   }
   select.value = city.name;
   $("city-other").hidden = true;
+  $("city-go").hidden = true;
   if (switched) { clearMap(); state.initialised = false; }
 }
 
@@ -773,6 +805,80 @@ function handleEmergencies(emergencies) {
   if (alarm.enabled && !alarm.timer) { playSiren(); alarm.timer = setInterval(playSiren, 6000); }
 }
 
+// ------------------------------------------------------------------ public SMS
+const LANG_CODES = { English: "en", Telugu: "te", Urdu: "ur", Hindi: "hi", Kannada: "kn", Tamil: "ta", Malayalam: "ml",
+  Marathi: "mr", Bengali: "bn", Gujarati: "gu", Punjabi: "pa", Odia: "or", Assamese: "as" };
+
+function renderSubscribers(s) {
+  const subs = s.subscribers;
+  const affected = new Set(subs.affected);
+  const inAffected = Object.entries(subs.by_zone).filter(([z]) => !affected.size || affected.has(z)).reduce((n, [, c]) => n + c, 0);
+  state.affectedSubscribers = inAffected;
+  $("sub-count").textContent = subs.total
+    ? `${subs.total} citizen(s) signed up · ${inAffected} in areas affected now. Public sign-up page: /alerts`
+    : "No one signed up yet. Share the public sign-up page: /alerts";
+  $("btn-send-sms").disabled = inAffected === 0;
+  $("btn-send-sms").textContent = `Send SMS to ${inAffected} citizen(s) in affected areas`;
+  $("sms-provider").textContent = s.sms_enabled ? "SMS provider: Twilio connected" : "SMS provider not set up: sending runs in preview mode";
+}
+
+// ------------------------------------------------------------------ collapsible panels
+const PANEL_STORE = "reliefswarm.panels";
+const panelState = (() => { try { return JSON.parse(window.localStorage.getItem(PANEL_STORE) || "{}"); } catch { return {}; } })();
+
+function savePanels() { try { window.localStorage.setItem(PANEL_STORE, JSON.stringify(panelState)); } catch { /* private mode */ } }
+
+function setPanel(section, open, { save = true } = {}) {
+  const button = section.querySelector(":scope > .panel-head .collapse-btn");
+  section.classList.toggle("collapsed", !open);
+  button?.setAttribute("aria-expanded", String(open));
+  if (save) { panelState[section.dataset.key] = open; savePanels(); }
+  if (open && section.dataset.key === "map") setTimeout(() => mapState.map?.resize(), 480);
+}
+
+function openPanel(key) {
+  const section = document.querySelector(`.panel[data-key="${key}"]`);
+  if (section) { setPanel(section, true); section.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+}
+
+function initPanels() {
+  document.querySelectorAll(".panel[data-key]").forEach((section) => {
+    const head = section.querySelector(":scope > .panel-head");
+    if (!head) return;
+    const body = el("div", { className: "panel-body", id: `body-${section.dataset.key}` });
+    const inner = el("div", { className: "panel-inner" });
+    [...section.children].filter((child) => child !== head).forEach((child) => inner.append(child));
+    body.append(inner);
+    section.append(body);
+    const title = head.querySelector("h2");
+    const button = el("button", { type: "button", className: "collapse-btn", "aria-controls": body.id, "aria-expanded": "true" }, [
+      el("span", { className: "chev", "aria-hidden": "true", text: "▾" }),
+    ]);
+    button.setAttribute("aria-label", `Show or hide ${title.textContent}`);
+    head.prepend(button);
+    head.classList.add("clickable");
+    head.addEventListener("click", (event) => {
+      if (event.target.closest("a, select, input") || (event.target.closest("button") && event.target.closest("button") !== button)) return;
+      setPanel(section, section.classList.contains("collapsed"));
+    });
+    const saved = panelState[section.dataset.key];
+    setPanel(section, saved === undefined ? !section.hasAttribute("data-collapsed") : saved, { save: false });
+  });
+  $("btn-toggle-all").addEventListener("click", () => {
+    const panels = [...document.querySelectorAll(".panel[data-key]")];
+    const anyOpen = panels.some((p) => !p.classList.contains("collapsed") && p.dataset.key !== "map");
+    panels.forEach((p) => { if (p.dataset.key !== "map") setPanel(p, !anyOpen); });
+    $("btn-toggle-all").textContent = anyOpen ? "Expand all" : "Collapse all";
+  });
+  $("btn-comms").addEventListener("click", () => {
+    const hidden = document.body.classList.toggle("comms-hidden");
+    $("btn-comms").setAttribute("aria-expanded", String(!hidden));
+    try { window.localStorage.setItem("reliefswarm.comms", hidden ? "hidden" : "shown"); } catch { /* ignore */ }
+    setTimeout(() => mapState.map?.resize(), 480);
+  });
+  try { if (window.localStorage.getItem("reliefswarm.comms") === "hidden") document.body.classList.add("comms-hidden"); } catch { /* ignore */ }
+}
+
 // ------------------------------------------------------------------ polling
 let pollTimer = null;
 async function poll() {
@@ -949,6 +1055,7 @@ function bindForms() {
     const value = $("city-select").value;
     const other = value === OTHER_CITY;
     $("city-other").hidden = !other;
+    $("city-go").hidden = !other;
     if (other) { $("city-other").focus(); return; }
     if (value.toLowerCase() === $("city-tagline").textContent.toLowerCase()) return;
     if (!window.confirm(`Move the operation to ${value}? Current orders and progress will be cleared.`)) {
@@ -1022,17 +1129,54 @@ function bindForms() {
     }
   }));
 
-  const alertBtn = $("btn-alert");
-  alertBtn.addEventListener("click", withBusy(alertBtn, async () => {
+  const draftAlert = async () => {
+    const box = $("alert-texts");
+    box.replaceChildren(el("p", { className: "muted", text: "Drafting the alert…" }));
     try {
       const alert = await api("/api/alert", {});
-      $("alert-panel").hidden = false;
-      $("alert-en").textContent = alert.english;
-      $("alert-te").textContent = alert.telugu;
-      $("alert-ur").textContent = alert.urdu;
+      state.alert = alert;
       $("alert-source").textContent = alert.source === "gemini" ? "Gemini" : "Template";
-      $("alert-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    } catch (err) { setStatus(err.message, "error"); }
+      box.replaceChildren(...alert.alerts.map((a) => el("p", {}, [
+        el("strong", { text: a.language }),
+        el("span", { lang: LANG_CODES[a.language] || "en", dir: a.language === "Urdu" ? "rtl" : "auto", text: a.text }),
+      ])));
+      const text = alert.alerts.map((a) => a.text).join("\n\n");
+      $("btn-whatsapp").href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      $("btn-whatsapp").hidden = false;
+      $("btn-copy-alert").hidden = false;
+      openPanel("public");
+    } catch (err) { box.replaceChildren(el("p", { className: "muted", text: err.message })); }
+  };
+  $("btn-alert").addEventListener("click", withBusy($("btn-alert"), draftAlert));
+  $("btn-draft-alert").addEventListener("click", withBusy($("btn-draft-alert"), draftAlert));
+  $("btn-copy-alert").addEventListener("click", async () => {
+    const text = (state.alert?.alerts || []).map((a) => a.text).join("\n\n");
+    try { await navigator.clipboard.writeText(text); $("sms-status").textContent = "Copied to clipboard."; } catch {
+      $("sms-status").textContent = "Copy failed: select the text and copy it manually.";
+    }
+  });
+  const smsBtn = $("btn-send-sms");
+  smsBtn.addEventListener("click", withBusy(smsBtn, async () => {
+    const count = state.affectedSubscribers ?? 0;
+    if (!window.confirm(`Send the flood alert by SMS to ${count} signed-up citizen(s) in affected areas?`)) return;
+    const out = $("sms-status");
+    try {
+      const res = await api("/api/alert/sms", {});
+      out.className = "form-status success";
+      out.textContent = res.preview
+        ? `Preview only (no SMS provider set up): ${res.recipients} citizen(s) would get it, e.g. ${res.sample.map((r) => r.to).join(", ") || "none"}.`
+        : `SMS sent to ${res.sent} citizen(s)${res.failed ? `, ${res.failed} failed` : ""}.`;
+    } catch (err) { out.className = "form-status error"; out.textContent = err.message; }
+  }));
+  const subForm = $("sub-form");
+  subForm.addEventListener("submit", withBusy(subForm.querySelector("button"), async () => {
+    try {
+      await api("/api/subscribers", { phone: $("sub-phone").value, zone: $("sub-zone").value, language: $("sub-lang").value });
+      $("sms-status").className = "form-status success";
+      $("sms-status").textContent = `Signed up for alerts in ${zoneName($("sub-zone").value)}.`;
+      $("sub-phone").value = "";
+      poll();
+    } catch (err) { $("sms-status").className = "form-status error"; $("sms-status").textContent = err.message; }
   }));
 
   document.querySelectorAll(".mode-btn").forEach((button) => {
@@ -1067,12 +1211,13 @@ function resetView() {
   delete $("sitrep").dataset.tick;
   $("sitrep").replaceChildren(el("p", { className: "muted", text: "Scenario reset." }));
   $("sitrep-source").hidden = true;
-  $("alert-panel").hidden = true;
+  $("alert-texts").replaceChildren(el("p", { className: "muted", text: "Draft an alert to see it in English and the city's languages." }));
 }
 
 // ------------------------------------------------------------------ boot
 document.addEventListener("DOMContentLoaded", () => {
   document.body.append(el("div", { id: "sr-alerts", className: "visually-hidden", role: "alert" }));
+  initPanels();
   initMap();
   loadCityPicks();
   initVoice();

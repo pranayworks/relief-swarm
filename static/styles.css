@@ -327,7 +327,6 @@ body.driver { min-width: 0; } /* the ground-team app stays phone-friendly */
 .map-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
 .map-toolbar select { width: auto; min-height: 32px; padding: 4px 8px; }
 .wx-title { grid-column: 1 / -1; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.weather-bar { grid-template-rows: auto auto auto; }
 .sw-flood { width: 10px; height: 14px; border: 0; background: linear-gradient(#4ea8ff, #1d4ed8); }
 .city-form select { min-height: 36px; width: 200px; }
 .city-form input { width: 180px; min-height: 36px; }
@@ -357,3 +356,40 @@ body.driver { min-width: 0; } /* the ground-team app stays phone-friendly */
 .nav-hazards { margin-top: 8px; background: #3b2a0a; border: 1px solid var(--risky); color: #ffe0a3; border-radius: 8px; padding: 6px 10px; font-size: .85rem; }
 .duty-on { border-color: var(--ok); color: var(--ok); }
 .duty-off { border-color: #64748b; color: #94a3b8; }
+.consent { display: flex; gap: 8px; align-items: flex-start; color: var(--text); font-weight: 400; }
+.consent input { width: auto; min-height: 0; margin-top: 3px; }
+
+/* ---------- Collapsible panels (smooth open / close) ---------- */
+.panel-head.clickable { cursor: pointer; border-radius: 8px; margin: -6px -8px 10px; padding: 6px 8px; transition: background .2s; }
+.panel-head.clickable:hover { background: rgba(255, 255, 255, .03); }
+.collapse-btn {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; width: 28px; height: 28px;
+  display: inline-grid; place-items: center; cursor: pointer; margin-right: 8px; flex: none;
+}
+.panel-head { justify-content: flex-start; }
+.panel-head h2 { flex: 1; }
+.chev { display: inline-block; transition: transform .45s ease; font-size: .9rem; }
+.panel.collapsed .chev { transform: rotate(-90deg); }
+.panel-body { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows .45s ease, opacity .45s ease; }
+.panel.collapsed .panel-body { grid-template-rows: 0fr; opacity: 0; }
+.panel-inner { min-height: 0; overflow: hidden; }
+.panel.collapsed .panel-head.clickable { margin-bottom: -6px; }
+.panel.collapsed { padding-bottom: 14px; }
+.panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.panel-grid .wide { grid-column: 1 / -1; }
+.panel .weather-bar { border: 0; padding: 4px 0 0; background: none; }
+.panel .metrics { margin-top: 2px; }
+.live-map { height: 600px; }
+.sub-head { font-size: .85rem; color: var(--muted); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+.sub-form { display: grid; grid-template-columns: 1.3fr 1.2fr 1fr auto; gap: 8px; align-items: end; }
+
+/* ---------- Comms panel slides in / out ---------- */
+.shell { transition: grid-template-columns .45s ease; }
+body.comms-hidden .shell { grid-template-columns: minmax(0, 1fr) 0; }
+.comms { transition: transform .45s ease, opacity .45s ease; overflow: hidden; }
+body.comms-hidden .comms { transform: translateX(100%); opacity: 0; pointer-events: none; padding: 0; border: 0; }
+#btn-comms[aria-expanded="false"] { border-color: var(--accent); color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-body, .chev, .shell, .comms { transition: none; }
+}

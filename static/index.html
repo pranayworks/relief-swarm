@@ -27,7 +27,7 @@
       <select id="city-select"><option value="Hyderabad">Hyderabad</option></select>
       <label for="city-other" class="visually-hidden">Other city</label>
       <input id="city-other" type="search" maxlength="80" autocomplete="off" placeholder="Type any city…" hidden>
-      <button type="submit" class="btn">Go</button>
+      <button type="submit" class="btn" id="city-go" hidden>Go</button>
     </form>
     <div class="mode-switch" role="group" aria-label="Operating mode">
       <button type="button" class="mode-btn" data-mode="drill" aria-pressed="true">Drill</button>
@@ -41,7 +41,9 @@
     <div class="top-actions">
       <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false">🔔 Enable siren &amp; alerts</button>
       <button type="button" id="btn-sitrep" class="btn btn-primary">Situation report</button>
-      <button type="button" id="btn-alert" class="btn">Public alert</button>
+      <button type="button" id="btn-alert" class="btn">📢 Public alert</button>
+      <button type="button" id="btn-toggle-all" class="btn btn-ghost">Collapse all</button>
+      <button type="button" id="btn-comms" class="btn btn-ghost" aria-expanded="true" aria-controls="comms">📻 Comms</button>
       <a class="btn btn-ghost" href="/driver" target="_blank" rel="noopener">Driver app</a>
       <button type="button" id="btn-reset" class="btn btn-ghost">Reset</button>
     </div>
@@ -61,47 +63,9 @@
         <button type="button" id="btn-ack" class="btn">Acknowledge</button>
       </div>
     </section>
-    <section class="weather-bar" aria-labelledby="wx-title">
-      <h2 id="wx-title" class="wx-title">Weather now · <span id="wx-city">Hyderabad</span></h2>
-      <div class="wx-now">
-        <span class="wx-icon" id="wx-icon" aria-hidden="true">⏳</span>
-        <div>
-          <p class="wx-temp"><span id="wx-temp">--</span><span class="wx-unit">°C</span></p>
-          <p class="wx-cond" id="wx-cond">Waiting for live weather…</p>
-        </div>
-      </div>
-      <dl class="wx-details">
-        <div><dt>Feels like</dt><dd id="wx-feels">–</dd></div>
-        <div><dt>Humidity</dt><dd id="wx-humidity">–</dd></div>
-        <div><dt>Wind</dt><dd><span id="wx-wind-arrow" class="wx-arrow" aria-hidden="true">↓</span> <span id="wx-wind">–</span></dd></div>
-        <div><dt>Rain now</dt><dd id="wx-rain">–</dd></div>
-        <div><dt>Cloud cover</dt><dd id="wx-cloud">–</dd></div>
-        <div><dt>Across the city</dt><dd id="wx-range">–</dd></div>
-      </dl>
-      <ol class="wx-outlook" id="wx-outlook" aria-label="Next hours"></ol>
-      <p class="wx-updated" id="wx-updated">Live data: Open-Meteo · refreshed every 5 min</p>
-    </section>
-
-    <section class="metrics" aria-labelledby="metrics-title">
-      <h2 id="metrics-title" class="visually-hidden">Key metrics</h2>
-      <div class="metric"><span class="metric-value" id="m-flooded">0</span><span class="metric-label">Flooded zones</span></div>
-      <div class="metric"><span class="metric-value" id="m-orders">0</span><span class="metric-label">Relief orders</span></div>
-      <div class="metric"><span class="metric-value" id="m-delivered">0</span><span class="metric-label">Orders completed</span></div>
-      <div class="metric"><span class="metric-value" id="m-units">0</span><span class="metric-label">Units delivered</span></div>
-      <div class="metric"><span class="metric-value" id="m-avg">–</span><span class="metric-label">Avg delivery (min)</span></div>
-      <div class="metric"><span class="metric-value" id="m-busy">0</span><span class="metric-label">Vehicles on mission</span></div>
-      <div class="metric"><span class="metric-value" id="m-people">0</span><span class="metric-label">People supplied (est.)</span></div>
-      <div class="metric"><span class="metric-value" id="m-forecast">0</span><span class="metric-label">Zones forecast to flood</span></div>
-      <div class="metric"><span class="metric-value" id="m-pre">0</span><span class="metric-label">Pre-positioned orders</span></div>
-      <div class="metric"><span class="metric-value" id="m-boat">0</span><span class="metric-label">Boat deliveries</span></div>
-      <div class="metric"><span class="metric-value" id="m-gps">0</span><span class="metric-label">Vehicles on live GPS</span></div>
-      <div class="metric"><span class="metric-value" id="m-reroutes">0</span><span class="metric-label">Reroutes around hazards</span></div>
-    </section>
-
-    <div class="layout">
-      <section class="panel map-panel" aria-labelledby="map-title">
+    <section class="panel map-panel" data-key="map" aria-labelledby="map-title">
         <div class="panel-head">
-          <h2 id="map-title">Operations map</h2>
+          <h2 id="map-title">🗺️ Live operations map</h2>
           <p class="hint" id="mode-hint">Drill: a cloudburst crosses the city; agents act before and during flooding.</p>
         </div>
         <div class="map-toolbar" role="group" aria-label="Map view">
@@ -144,31 +108,49 @@
         </details>
       </section>
 
-      <div class="side">
-        <section class="panel" aria-labelledby="sitrep-title">
-          <div class="panel-head">
-            <h2 id="sitrep-title">Commander situation report</h2>
-            <span class="badge" id="sitrep-source" hidden></span>
-          </div>
-          <div id="sitrep" class="sitrep" aria-live="polite">
-            <p class="muted">Press “Situation report” for a Gemini briefing of the current state.</p>
-          </div>
-        </section>
-
-        <section class="panel" aria-labelledby="alert-title" id="alert-panel" hidden>
-          <div class="panel-head">
-            <h2 id="alert-title">Public alert (SMS draft)</h2>
-            <span class="badge" id="alert-source"></span>
-          </div>
-          <div class="alerts">
-            <p><strong>English</strong><span id="alert-en" lang="en"></span></p>
-            <p><strong>తెలుగు</strong><span id="alert-te" lang="te"></span></p>
-            <p><strong>اردو</strong><span id="alert-ur" lang="ur" dir="rtl"></span></p>
-          </div>
-        </section>
-
-        <section class="panel" aria-labelledby="request-title">
-          <div class="panel-head"><h2 id="request-title">Request supplies</h2></div>
+    <section class="panel" data-key="weather" aria-labelledby="wx-title">
+      <div class="panel-head"><h2 id="wx-title">🌤️ Weather now · <span id="wx-city">Hyderabad</span></h2></div>
+      <div class="weather-bar">
+      <div class="wx-now">
+        <span class="wx-icon" id="wx-icon" aria-hidden="true">⏳</span>
+        <div>
+          <p class="wx-temp"><span id="wx-temp">--</span><span class="wx-unit">°C</span></p>
+          <p class="wx-cond" id="wx-cond">Waiting for live weather…</p>
+        </div>
+      </div>
+      <dl class="wx-details">
+        <div><dt>Feels like</dt><dd id="wx-feels">–</dd></div>
+        <div><dt>Humidity</dt><dd id="wx-humidity">–</dd></div>
+        <div><dt>Wind</dt><dd><span id="wx-wind-arrow" class="wx-arrow" aria-hidden="true">↓</span> <span id="wx-wind">–</span></dd></div>
+        <div><dt>Rain now</dt><dd id="wx-rain">–</dd></div>
+        <div><dt>Cloud cover</dt><dd id="wx-cloud">–</dd></div>
+        <div><dt>Across the city</dt><dd id="wx-range">–</dd></div>
+      </dl>
+      <ol class="wx-outlook" id="wx-outlook" aria-label="Next hours"></ol>
+      <p class="wx-updated" id="wx-updated">Live data: Open-Meteo · refreshed every 5 min</p>
+      </div>
+    </section>
+    <section class="panel" data-key="metrics" aria-labelledby="metrics-title">
+      <div class="panel-head"><h2 id="metrics-title">📊 Key numbers</h2></div>
+      <div class="metrics">
+      <div class="metric"><span class="metric-value" id="m-flooded">0</span><span class="metric-label">Flooded zones</span></div>
+      <div class="metric"><span class="metric-value" id="m-orders">0</span><span class="metric-label">Relief orders</span></div>
+      <div class="metric"><span class="metric-value" id="m-delivered">0</span><span class="metric-label">Orders completed</span></div>
+      <div class="metric"><span class="metric-value" id="m-units">0</span><span class="metric-label">Units delivered</span></div>
+      <div class="metric"><span class="metric-value" id="m-avg">–</span><span class="metric-label">Avg delivery (min)</span></div>
+      <div class="metric"><span class="metric-value" id="m-busy">0</span><span class="metric-label">Vehicles on mission</span></div>
+      <div class="metric"><span class="metric-value" id="m-people">0</span><span class="metric-label">People supplied (est.)</span></div>
+      <div class="metric"><span class="metric-value" id="m-forecast">0</span><span class="metric-label">Zones forecast to flood</span></div>
+      <div class="metric"><span class="metric-value" id="m-pre">0</span><span class="metric-label">Pre-positioned orders</span></div>
+      <div class="metric"><span class="metric-value" id="m-boat">0</span><span class="metric-label">Boat deliveries</span></div>
+      <div class="metric"><span class="metric-value" id="m-gps">0</span><span class="metric-label">Vehicles on live GPS</span></div>
+      <div class="metric"><span class="metric-value" id="m-reroutes">0</span><span class="metric-label">Reroutes around hazards</span></div>
+      </div>
+    </section>
+  
+    <div class="panel-grid">
+        <section class="panel" data-key="request" aria-labelledby="request-title">
+          <div class="panel-head"><h2 id="request-title">📦 Request supplies</h2></div>
           <form id="nl-form" class="stack" novalidate>
             <label for="nl-text">Describe the need in English, తెలుగు, اردو or हिन्दी, or speak it</label>
             <textarea id="nl-text" name="text" rows="2" maxlength="500" required
@@ -214,9 +196,17 @@
           </form>
           <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
         </section>
-
-        <section class="panel" aria-labelledby="field-title">
-          <div class="panel-head"><h2 id="field-title">Field reports</h2></div>
+        <section class="panel" data-key="bulk" data-collapsed aria-labelledby="bulk-title">
+          <div class="panel-head"><h2 id="bulk-title">📋 Paste a needs list</h2><p class="hint">One line per need · free text or CSV · any language</p></div>
+          <form id="bulk-form" class="stack" novalidate>
+            <label for="bulk-text">Needs list</label>
+            <textarea id="bulk-text" rows="4" maxlength="4000" placeholder="Koti - 200 tablets and 100 food packets, urgent&#10;Miyapur: 50 food, 30 blankets&#10;area,item,quantity,priority&#10;Falaknuma,water,300,critical"></textarea>
+            <button type="submit" class="btn btn-primary">Create orders &amp; send to teams</button>
+          </form>
+          <p id="bulk-status" class="form-status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="panel" data-key="field" data-collapsed aria-labelledby="field-title">
+          <div class="panel-head"><h2 id="field-title">🚨 Field reports &amp; SOS</h2></div>
           <form id="hazard-form" class="inline-form" novalidate>
             <div class="field"><label for="h-zone">Zone</label><select id="h-zone" name="node_id"></select></div>
             <div class="field"><label for="h-sev">Water level</label>
@@ -243,22 +233,39 @@
             <button type="submit" class="btn btn-danger">Raise SOS</button>
           </form>
         </section>
-
-        <section class="panel" aria-labelledby="bulk-title">
-          <div class="panel-head"><h2 id="bulk-title">Paste a needs list</h2><p class="hint">One line per need · free text or CSV · any language</p></div>
-          <form id="bulk-form" class="stack" novalidate>
-            <label for="bulk-text">Needs list</label>
-            <textarea id="bulk-text" rows="4" maxlength="4000" placeholder="Koti - 200 tablets and 100 food packets, urgent&#10;Miyapur: 50 food, 30 blankets&#10;area,item,quantity,priority&#10;Falaknuma,water,300,critical"></textarea>
-            <button type="submit" class="btn btn-primary">Create orders &amp; send to teams</button>
-          </form>
-          <p id="bulk-status" class="form-status" role="status" aria-live="polite"></p>
+      <section class="panel" data-key="public" aria-labelledby="alert-title" id="alert-panel">
+        <div class="panel-head"><h2 id="alert-title">📢 Public alerts &amp; SMS</h2><span class="badge" id="alert-source">not drafted</span></div>
+        <div class="row">
+          <button type="button" id="btn-draft-alert" class="btn btn-primary">Draft alert for current situation</button>
+          <span class="hint" id="sms-provider"></span>
+        </div>
+        <div class="alerts" id="alert-texts"><p class="muted">Draft an alert to see it in English and the city's languages.</p></div>
+        <h3 class="sub-head">Citizens signed up for SMS alerts</h3>
+        <form id="sub-form" class="sub-form" novalidate>
+          <div class="field"><label for="sub-phone">Mobile number</label><input id="sub-phone" type="tel" inputmode="tel" maxlength="16" placeholder="+91 98xxxxxx10"></div>
+          <div class="field"><label for="sub-zone">Area</label><select id="sub-zone"></select></div>
+          <div class="field"><label for="sub-lang">Language</label><select id="sub-lang"></select></div>
+          <button type="submit" class="btn">Add</button>
+        </form>
+        <p class="hint" id="sub-count">No one signed up yet. Citizens can also sign up themselves at <code>/alerts</code>.</p>
+        <div class="row">
+          <button type="button" id="btn-send-sms" class="btn btn-danger" disabled>Send SMS to affected areas</button>
+          <a id="btn-whatsapp" class="btn" target="_blank" rel="noopener" hidden>Share on WhatsApp</a>
+          <button type="button" id="btn-copy-alert" class="btn" hidden>Copy text</button>
+        </div>
+        <p id="sms-status" class="form-status" role="status" aria-live="polite"></p>
+      </section>
+        <section class="panel" data-key="sitrep" data-collapsed aria-labelledby="sitrep-title">
+          <div class="panel-head">
+            <h2 id="sitrep-title">🧠 Commander situation report</h2>
+            <span class="badge" id="sitrep-source" hidden></span>
+          </div>
+          <div id="sitrep" class="sitrep" aria-live="polite">
+            <p class="muted">Press “Situation report” for a Gemini briefing of the current state.</p>
+          </div>
         </section>
-      </div>
-    </div>
-
-    <div class="layout-bottom">
-      <section class="panel" aria-labelledby="orders-title">
-        <div class="panel-head"><h2 id="orders-title">Relief orders</h2></div>
+      <section class="panel" data-key="orders" aria-labelledby="orders-title">
+        <div class="panel-head"><h2 id="orders-title">🧾 Relief orders</h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="orders-title">
           <table class="data-table">
             <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested · why</th></tr></thead>
@@ -266,9 +273,8 @@
           </table>
         </div>
       </section>
-
-      <section class="panel" aria-labelledby="needs-title">
-        <div class="panel-head"><h2 id="needs-title">Needs &amp; deliveries by area</h2><p class="hint">Where items went and where they are still needed</p></div>
+      <section class="panel" data-key="needs" data-collapsed aria-labelledby="needs-title">
+        <div class="panel-head"><h2 id="needs-title">📍 Needs &amp; deliveries by area</h2><p class="hint">Where items went and where they are still needed</p></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="needs-title">
           <table class="data-table">
             <thead><tr><th scope="col">Area</th><th scope="col">Requested</th><th scope="col">Delivered</th><th scope="col">On the way</th><th scope="col">Still to assign</th></tr></thead>
@@ -276,14 +282,12 @@
           </table>
         </div>
       </section>
-
-      <section class="panel" aria-labelledby="dlog-title">
-        <div class="panel-head"><h2 id="dlog-title">Delivery log</h2><p class="hint">Reported by ground teams</p></div>
+      <section class="panel" data-key="dlog" data-collapsed aria-labelledby="dlog-title">
+        <div class="panel-head"><h2 id="dlog-title">✅ Delivery log</h2><p class="hint">Reported by ground teams</p></div>
         <ol id="delivery-log" class="event-log" aria-label="Most recent deliveries first"></ol>
       </section>
-
-      <section class="panel" aria-labelledby="fleet-title">
-        <div class="panel-head"><h2 id="fleet-title">Fleet</h2></div>
+      <section class="panel" data-key="fleet" data-collapsed aria-labelledby="fleet-title">
+        <div class="panel-head"><h2 id="fleet-title">🚚 Fleet</h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="fleet-title">
           <table class="data-table">
             <thead><tr><th scope="col">Vehicle</th><th scope="col">Location</th><th scope="col">Task</th><th scope="col">Load</th></tr></thead>
@@ -291,9 +295,8 @@
           </table>
         </div>
       </section>
-
-      <section class="panel" aria-labelledby="supply-title">
-        <div class="panel-head"><h2 id="supply-title">Supplier inventory</h2><p class="hint">Suppliers report real stock here</p></div>
+      <section class="panel" data-key="supply" data-collapsed aria-labelledby="supply-title">
+        <div class="panel-head"><h2 id="supply-title">🏭 Supplier inventory</h2><p class="hint">Suppliers report real stock here</p></div>
         <form id="stock-form" class="stock-form" novalidate>
           <div class="field"><label for="s-supplier">Supplier</label><select id="s-supplier" name="supplier"></select></div>
           <div class="field"><label for="s-item">Item</label>
@@ -311,9 +314,8 @@
           </table>
         </div>
       </section>
-
-      <section class="panel log-panel" aria-labelledby="log-title">
-        <div class="panel-head"><h2 id="log-title">Agent activity</h2><p class="hint">Messages between the 7 agents</p></div>
+      <section class="panel log-panel wide" data-key="log" data-collapsed aria-labelledby="log-title">
+        <div class="panel-head"><h2 id="log-title">🤖 Agent activity</h2><p class="hint">Messages between the 7 agents</p></div>
         <ol id="event-log" class="event-log" aria-label="Most recent agent events first"></ol>
       </section>
     </div>
