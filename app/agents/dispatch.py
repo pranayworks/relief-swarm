@@ -116,7 +116,8 @@ class DispatchAgent(Agent):
             f"Supplier {option.supplier.name}: covers {sum(option.available.values())}/{needed} "
             f"outstanding units via the safest reachable route ({n_suppliers} supplier(s) considered).",
         ]
-        vehicle = f"{plan.vehicle.id} ({plan.vehicle.kind.value}, {plan.vehicle.capacity} units), ETA {plan.eta_ticks:.0f} min"
+        chosen = plan.vehicle
+        vehicle = f"{chosen.id} ({chosen.kind.value}, {chosen.capacity} units), ETA {plan.eta_ticks:.0f} min"
         if plan.runner_up:
             other = self.world.vehicles[plan.runner_up[0]]
             vehicle += (
