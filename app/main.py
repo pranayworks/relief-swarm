@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import sys
@@ -12,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -20,12 +21,12 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import Settings, settings
-from app.models import HazardIn, OrderIn, ParseIn, RoadIn
+from app.models import HazardIn, LocationIn, ModeIn, OrderIn, ParseIn, RoadIn, StockIn
 from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_BODY_BYTES = 8_192
-AI_PATHS = frozenset({"/api/orders/parse", "/api/sitrep"})
+AI_PATHS = frozenset({"/api/orders/parse", "/api/sitrep", "/api/alert"})
 AI_CALLS_PER_MINUTE = 10
 
 
@@ -92,7 +93,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+    "Permissions-Policy": "geolocation=(self), microphone=(self), camera=()",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 }
 
@@ -100,10 +101,19 @@ SECURITY_HEADERS = {
 # --------------------------------------------------------------------------- #
 # Application factory
 # --------------------------------------------------------------------------- #
-def create_app(app_settings: Settings = settings, *, live_weather: bool | None = None) -> FastAPI:
+def _safe_id(raw: str) -> str:
+    """Path ids are short [A-Za-z0-9_-] tokens; reject anything else early."""
+    if not raw or len(raw) > 40 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in raw):
+        raise HTTPException(status_code=422, detail="invalid id")
+    return raw
+
+
+def create_app(
+    app_settings: Settings = settings, *, live_weather: bool | None = None, mode: str | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.swarm = Swarm(app_settings, live_weather=live_weather)
+        app.state.swarm = Swarm(app_settings, live_weather=live_weather, mode=mode)
         logger.info("ReliefSwarm %s started (AI online: %s)", __version__, app.state.swarm.commander.ai_online)
         yield
 
@@ -145,6 +155,18 @@ def create_app(app_settings: Settings = settings, *, live_weather: bool | None =
         ]
         return JSONResponse({"detail": errors}, status_code=422)
 
+    def _check(expected: str | None, supplied: str | None) -> None:
+        if expected and not hmac.compare_digest(expected.encode(), (supplied or "").encode()):
+            raise HTTPException(status_code=401, detail="Valid access code required.")
+
+    def ops_guard(x_access_code: str | None = Header(default=None)) -> None:
+        """Optional protection for control-room actions (set OPS_ACCESS_CODE)."""
+        _check(app_settings.ops_access_code, x_access_code)
+
+    def driver_guard(x_access_code: str | None = Header(default=None)) -> None:
+        """Optional protection for driver GPS updates (set DRIVER_ACCESS_CODE)."""
+        _check(app_settings.driver_access_code, x_access_code)
+
     def swarm_of(request: Request) -> Swarm:
         return request.app.state.swarm
 
@@ -158,7 +180,7 @@ def create_app(app_settings: Settings = settings, *, live_weather: bool | None =
     @app.get("/api/health")
     async def health(request: Request) -> dict[str, Any]:
         swarm = swarm_of(request)
-        return {"status": "ok", "version": __version__, "ai_online": swarm.commander.ai_online}
+        return {"status": "ok", "version": __version__, "mode": swarm.mode, "ai_online": swarm.commander.ai_online}
 
     @app.get("/api/state")
     async def state(request: Request) -> dict[str, Any]:
@@ -180,7 +202,7 @@ def create_app(app_settings: Settings = settings, *, live_weather: bool | None =
         """Use Gemini to turn a free-text field message into an order draft."""
         return await swarm_of(request).commander.parse_request(body.text)
 
-    @app.post("/api/hazards")
+    @app.post("/api/hazards", dependencies=[Depends(ops_guard)])
     async def report_hazard(body: HazardIn, request: Request) -> dict[str, str]:
         swarm = swarm_of(request)
         async with swarm.lock:
@@ -190,7 +212,7 @@ def create_app(app_settings: Settings = settings, *, live_weather: bool | None =
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"status": "recorded"}
 
-    @app.post("/api/roads")
+    @app.post("/api/roads", dependencies=[Depends(ops_guard)])
     async def set_road(body: RoadIn, request: Request) -> dict[str, str]:
         swarm = swarm_of(request)
         async with swarm.lock:
@@ -207,17 +229,80 @@ def create_app(app_settings: Settings = settings, *, live_weather: bool | None =
             await swarm.sync_clock()
         return await swarm.situation_report()
 
-    @app.post("/api/reset")
+    @app.post("/api/reset", dependencies=[Depends(ops_guard)])
     async def reset(request: Request) -> dict[str, str]:
         swarm = swarm_of(request)
         async with swarm.lock:
             swarm.reset()
         return {"status": "reset"}
 
+    @app.post("/api/mode", dependencies=[Depends(ops_guard)])
+    async def set_mode(body: ModeIn, request: Request) -> dict[str, str]:
+        """Switch between drill (rehearsal storm) and live (real data only)."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            swarm.set_mode(body.mode)
+        return {"mode": body.mode}
+
+    @app.post("/api/alert")
+    async def public_alert(request: Request) -> dict[str, Any]:
+        """Gemini drafts a citizen flood alert in English, Telugu and Urdu."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            await swarm.sync_clock()
+        return await swarm.public_alert()
+
+    @app.post("/api/suppliers/{supplier_id}/stock", dependencies=[Depends(ops_guard)])
+    async def set_stock(supplier_id: str, body: StockIn, request: Request) -> dict[str, Any]:
+        """Suppliers report real stock levels; blocked orders retry automatically."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                swarm.set_stock(_safe_id(supplier_id), body.item, body.quantity)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"supplier": supplier_id, "item": body.item, "quantity": body.quantity}
+
+    @app.get("/api/vehicles/{vehicle_id}")
+    async def vehicle_task(vehicle_id: str, request: Request) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            await swarm.sync_clock()
+            try:
+                return swarm.vehicle_task(_safe_id(vehicle_id))
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/vehicles/{vehicle_id}/location", dependencies=[Depends(driver_guard)])
+    async def vehicle_location(vehicle_id: str, body: LocationIn, request: Request) -> dict[str, str]:
+        """Real GPS fix from the driver app (phone browser geolocation)."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                zone = swarm.update_location(_safe_id(vehicle_id), body.lat, body.lon)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"zone": zone, "zone_name": swarm.world.nodes[zone].name}
+
+    @app.post("/api/vehicles/{vehicle_id}/arrive", dependencies=[Depends(driver_guard)])
+    async def vehicle_arrive(vehicle_id: str, request: Request) -> dict[str, bool]:
+        """Driver confirms arrival at pickup or drop-off."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                ok = swarm.confirm_arrival(_safe_id(vehicle_id))
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"confirmed": ok}
+
     # --------------------------- Dashboard ---------------------------- #
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/driver", include_in_schema=False)
+    async def driver() -> FileResponse:
+        return FileResponse(STATIC_DIR / "driver.html", headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

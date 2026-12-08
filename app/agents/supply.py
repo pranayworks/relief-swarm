@@ -76,6 +76,12 @@ class SupplyAgent(Agent):
             supplier.stock[item] -= qty
             self._check_low(supplier, item)
 
+    def acknowledge_restock(self, supplier: Supplier, item: str) -> None:
+        """A supplier reported new stock: re-arm the low-stock alert and baseline."""
+        self._low_reported.discard((supplier.id, item))
+        self._initial.setdefault(supplier.id, {})
+        self._initial[supplier.id][item] = max(self._initial[supplier.id].get(item, 0), supplier.stock[item])
+
     def _check_low(self, supplier: Supplier, item: str) -> None:
         initial = self._initial.get(supplier.id, {}).get(item, 0)
         key = (supplier.id, item)

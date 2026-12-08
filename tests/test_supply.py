@@ -8,22 +8,22 @@ from tests.conftest import dry
 def test_sourcing_prefers_supplier_covering_most(world):
     dry(world)
     supply, router = SupplyAgent(world), RouteAgent(world)
-    options = supply.sourcing_options({"medical": 1000}, "velachery", router.shortest_path)
-    assert options[0].supplier.id == "sup_guindy"  # holds 1200 medical
+    options = supply.sourcing_options({"medical": 1000}, "malakpet", router.shortest_path)
+    assert options[0].supplier.id == "sup_koti"  # holds 1200 medical
     assert options[0].available == {"medical": 1000}
 
 
 def test_sourcing_skips_unreachable_suppliers(world):
     dry(world)
     supply, router = SupplyAgent(world), RouteAgent(world)
-    for edge in world.neighbours("mudichur"):
+    for edge in world.neighbours("chandrayangutta"):
         edge.manually_blocked = True
-    assert supply.sourcing_options({"water": 10}, "mudichur", router.shortest_path) == []
+    assert supply.sourcing_options({"water": 10}, "chandrayangutta", router.shortest_path) == []
 
 
 def test_reserve_decrements_stock(world):
     supply = SupplyAgent(world)
-    sup = world.suppliers["sup_tambaram"]
+    sup = world.suppliers["sup_gachibowli"]
     before = sup.stock["water"]
     supply.reserve(sup, {"water": 100})
     assert sup.stock["water"] == before - 100
@@ -32,7 +32,7 @@ def test_reserve_decrements_stock(world):
 
 def test_reserve_never_overdraws(world):
     supply = SupplyAgent(world)
-    sup = world.suppliers["sup_guindy"]
+    sup = world.suppliers["sup_koti"]
     with pytest.raises(ValueError):
         supply.reserve(sup, {"water": 10_000})
     assert sup.stock["water"] == 600  # unchanged
@@ -40,7 +40,7 @@ def test_reserve_never_overdraws(world):
 
 def test_low_stock_warning_reported_once(world):
     supply = SupplyAgent(world)
-    sup = world.suppliers["sup_guindy"]
+    sup = world.suppliers["sup_koti"]
     supply.reserve(sup, {"food": 280})
     supply.reserve(sup, {"food": 5})
     warnings = [e for e in world.events if e.kind == "warning" and "low on food" in e.message]

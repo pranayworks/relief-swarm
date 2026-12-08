@@ -1,9 +1,14 @@
 """DemandAgent: autonomously raises relief orders for shelters at risk.
 
-It watches hazard levels at every relief shelter. When water first rises past
-the warning level it pre-positions a standard relief package; when the zone
-floods it raises a critical order for medical supplies and drinking water.
-Each trigger fires once per zone, so it never floods the system with orders.
+It watches every relief shelter's current *and forecast* hazard:
+
+* **forecast** - the WeatherAgent predicts flooding soon: pre-position a
+  package *before* roads close (the swarm's proactive behaviour),
+* **warning** - water is rising: send a standard relief package,
+* **flood** - the zone is under water: raise a critical order for medical
+  supplies and drinking water (boats will be used).
+
+Each trigger fires once per zone, so the system is never flooded with orders.
 """
 
 from __future__ import annotations
@@ -12,20 +17,9 @@ from collections.abc import Callable
 
 from app.agents.base import Agent
 from app.agents.weather import FLOOD_LEVEL, WARNING_LEVEL
+from app.data import SHELTER_POPULATION
 from app.models import OrderIn
 from app.world import World
-
-# Estimated displaced people per shelter zone (drives package size).
-SHELTER_POPULATION: dict[str, int] = {
-    "velachery": 1200,
-    "mudichur": 900,
-    "perungudi": 700,
-    "adyar": 800,
-    "sholinganallur": 600,
-    "tiruvottiyur": 500,
-    "porur": 400,
-    "t_nagar": 500,
-}
 
 
 def _units(people: int, per_100: int) -> int:
@@ -42,10 +36,9 @@ class DemandAgent(Agent):
 
     def step(self) -> None:
         for zone_id, people in SHELTER_POPULATION.items():
-            hazard = self.world.nodes[zone_id].hazard
-            if hazard >= FLOOD_LEVEL and (zone_id, "flood") not in self._fired:
-                self._fired.add((zone_id, "flood"))
-                self._fired.add((zone_id, "warning"))
+            node = self.world.nodes[zone_id]
+            if node.hazard >= FLOOD_LEVEL and (zone_id, "flood") not in self._fired:
+                self._fired.update({(zone_id, "flood"), (zone_id, "warning"), (zone_id, "forecast")})
                 self._raise(
                     zone_id,
                     "critical",
@@ -55,8 +48,8 @@ class DemandAgent(Agent):
                     },
                     f"Auto: {people} people cut off by flood water.",
                 )
-            elif hazard >= WARNING_LEVEL and (zone_id, "warning") not in self._fired:
-                self._fired.add((zone_id, "warning"))
+            elif node.hazard >= WARNING_LEVEL and (zone_id, "warning") not in self._fired:
+                self._fired.update({(zone_id, "warning"), (zone_id, "forecast")})
                 self._raise(
                     zone_id,
                     "high",
@@ -65,7 +58,19 @@ class DemandAgent(Agent):
                         "food": _units(people, 10),
                         "blankets": _units(people, 5),
                     },
-                    f"Auto: pre-positioning for {people} people as water rises.",
+                    f"Auto: relief for {people} people as water rises.",
+                )
+            elif node.predicted_hazard >= FLOOD_LEVEL and (zone_id, "forecast") not in self._fired:
+                self._fired.update({(zone_id, "forecast"), (zone_id, "warning")})
+                self._raise(
+                    zone_id,
+                    "high",
+                    {
+                        "water": _units(people, 15),
+                        "food": _units(people, 10),
+                        "medical": _units(people, 2),
+                    },
+                    f"Auto: pre-positioned for {people} people before forecast flooding.",
                 )
 
     def _raise(self, zone_id: str, priority: str, items: dict[str, int], note: str) -> None:

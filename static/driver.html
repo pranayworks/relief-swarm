@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ReliefSwarm driver app: share live GPS and see your delivery job.">
+  <title>ReliefSwarm · Driver</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%234ade80'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/driver.js" defer></script>
+</head>
+<body class="driver">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>ReliefSwarm Driver</h1>
+        <p class="tagline">Share your live location so the swarm can route you safely.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1" class="driver-main">
+    <section class="panel" aria-labelledby="setup-title">
+      <h2 id="setup-title">1. Who are you driving?</h2>
+      <form id="setup-form" class="stack" novalidate>
+        <label for="vehicle">Vehicle</label>
+        <select id="vehicle" name="vehicle" required></select>
+        <label for="code">Access code <span class="muted">(if your control room set one)</span></label>
+        <input id="code" name="code" type="password" autocomplete="off" maxlength="64">
+        <div class="row">
+          <button type="submit" id="btn-share" class="btn btn-primary" aria-pressed="false">Start sharing GPS</button>
+          <button type="button" id="btn-arrive" class="btn">Confirm arrival</button>
+        </div>
+      </form>
+      <p id="gps-status" class="form-status" role="status" aria-live="polite">Location is not being shared.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="job-title">
+      <h2 id="job-title">2. Your job</h2>
+      <div id="job" aria-live="polite"><p class="muted">Choose your vehicle to see your assignment.</p></div>
+    </section>
+
+    <p class="muted small">Emergency? Dial 112. Your location is only sent while sharing is on, and only to this control room.</p>
+  </main>
+</body>
+</html>

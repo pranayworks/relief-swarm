@@ -53,8 +53,10 @@ class Node:
     lon: float
     base_flood_risk: float  # 0..1, how low-lying / poorly drained the area is
     water_level: float = 0.0  # accumulated flood water, 0..1+
-    live_rain_mm: float = 0.0  # last live observation (Open-Meteo)
+    live_rain_mm: float = 0.0  # last live observation (Open-Meteo), mm/h
     live_wind_kmh: float = 0.0
+    forecast_mm: float = 0.0  # forecast rain over the look-ahead window, mm
+    predicted_hazard: float = 0.0  # expected hazard at the end of the look-ahead window
 
     @property
     def hazard(self) -> float:
@@ -94,6 +96,8 @@ class Vehicle:
     load: dict[str, int] = field(default_factory=dict)
     leg_id: str | None = None
     km_travelled: float = 0.0
+    gps: tuple[float, float] | None = None  # last real GPS fix from the driver app
+    gps_at: float | None = None  # time.monotonic() of that fix
 
     @property
     def amphibious(self) -> bool:
@@ -110,6 +114,7 @@ class Leg:
     vehicle_id: str
     items: dict[str, int]
     delivered: bool = False
+    reason: str = ""  # human-readable explanation of why this plan was chosen
 
 
 @dataclass
@@ -165,6 +170,21 @@ class ParseIn(BaseModel):
 class HazardIn(BaseModel):
     node_id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
     severity: float = Field(ge=0.0, le=1.0)
+
+
+class ModeIn(BaseModel):
+    mode: Literal["drill", "live"]
+
+
+class LocationIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=100_000)
+
+
+class StockIn(BaseModel):
+    item: ItemType
+    quantity: int = Field(ge=0, le=100_000)
 
 
 class RoadIn(BaseModel):

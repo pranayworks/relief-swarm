@@ -21,6 +21,7 @@ class World:
     legs: dict[str, Leg] = field(default_factory=dict)
     events: deque[Event] = field(default_factory=lambda: deque(maxlen=MAX_EVENTS))
     tick: int = 0
+    counters: dict[str, int] = field(default_factory=dict)
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)
 
@@ -31,8 +32,8 @@ class World:
             self._adjacency[edge.b].append(edge)
 
     @classmethod
-    def seed(cls) -> World:
-        nodes = data.build_nodes()
+    def seed(cls, *, initial_wetness: float = 0.0) -> World:
+        nodes = data.build_nodes(initial_wetness)
         return cls(
             nodes=nodes,
             edges=data.build_edges(nodes),
@@ -53,6 +54,9 @@ class World:
     def next_id(self, prefix: str) -> str:
         self._seq[prefix] = self._seq.get(prefix, 0) + 1
         return f"{prefix}-{self._seq[prefix]:03d}"
+
+    def count(self, key: str, amount: int = 1) -> None:
+        self.counters[key] = self.counters.get(key, 0) + amount
 
     def log(self, agent: str, kind: str, message: str) -> None:
         self.events.append(Event(tick=self.tick, agent=agent, kind=kind, message=message))

@@ -1,6 +1,8 @@
 """FleetAgent: tracks vehicle locations, moves them, and reroutes around floods.
 
-Each tick a vehicle travels ``km_per_tick`` along its planned path. Before
+Vehicles whose driver shares real GPS from the driver app are *tracked*: their
+position comes from the phone, not the simulation. Other vehicles are
+dead-reckoned: each tick they travel ``km_per_tick`` along the planned path. Before
 entering each road segment it asks the RouteAgent whether the segment is
 still safe; if conditions changed (new flooding, a closed bridge) it replans
 on the spot. Arrivals at a supplier trigger loading; arrivals at a shelter
@@ -9,6 +11,8 @@ complete the delivery leg.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.agents.base import Agent
@@ -18,6 +22,7 @@ from app.models import OrderStatus, Vehicle, VehiclePhase
 from app.world import World
 
 TRUCK_FLOOD_RISK_PENALTY = 1.6
+GPS_STALE_SECONDS = 300.0
 
 
 @dataclass(frozen=True)
@@ -26,23 +31,29 @@ class VehiclePlan:
     to_pickup: Route
     to_dropoff: Route
     eta_ticks: float
+    candidates: int = 1
+    runner_up: tuple[str, float] | None = None  # (vehicle id, ETA) of next-best option
 
 
 class FleetAgent(Agent):
     name = "FleetAgent"
 
-    def __init__(self, world: World, router: RouteAgent) -> None:
+    def __init__(self, world: World, router: RouteAgent, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(world)
         self.router = router
+        self.clock = clock
         self._stuck: set[str] = set()
+
+    def is_tracked(self, vehicle: Vehicle) -> bool:
+        """True when a fresh real GPS fix from the driver app is available."""
+        return vehicle.gps_at is not None and self.clock() - vehicle.gps_at < GPS_STALE_SECONDS
 
     # ------------------------------------------------------------------ #
     # Planning
     # ------------------------------------------------------------------ #
     def best_vehicle(self, pickup: str, dropoff: str, units: int) -> VehiclePlan | None:
         """Idle vehicle that delivers the most units per tick for this trip."""
-        best: VehiclePlan | None = None
-        best_score = float("inf")
+        scored: list[tuple[float, VehiclePlan]] = []
         # Predictive: if the destination is already taking on water, a truck may
         # be cut off before it arrives, so boats get a head start.
         wet_destination = self.world.nodes[dropoff].hazard >= WARNING_LEVEL
@@ -60,10 +71,20 @@ class FleetAgent(Agent):
             score = (eta + 1.0) / min(vehicle.capacity, units)
             if wet_destination and not amph:
                 score *= TRUCK_FLOOD_RISK_PENALTY
-            if score < best_score:
-                best_score = score
-                best = VehiclePlan(vehicle, leg1, leg2, round(eta, 1))
-        return best
+            scored.append((score, VehiclePlan(vehicle, leg1, leg2, round(eta, 1))))
+        if not scored:
+            return None
+        scored.sort(key=lambda pair: (pair[0], pair[1].vehicle.id))
+        best = scored[0][1]
+        runner = scored[1][1] if len(scored) > 1 else None
+        return VehiclePlan(
+            best.vehicle,
+            best.to_pickup,
+            best.to_dropoff,
+            best.eta_ticks,
+            candidates=len(scored),
+            runner_up=(runner.vehicle.id, runner.eta_ticks) if runner else None,
+        )
 
     def assign(self, vehicle: Vehicle, leg_id: str, pickup: str, route: Route) -> None:
         vehicle.phase = VehiclePhase.TO_PICKUP
@@ -79,7 +100,12 @@ class FleetAgent(Agent):
         for vehicle in self.world.vehicles.values():
             if vehicle.phase is VehiclePhase.IDLE or vehicle.target is None:
                 continue
-            self._advance(vehicle)
+            if self.is_tracked(vehicle):
+                # Real position comes from GPS; keep directions ready for the driver.
+                if not vehicle.path and vehicle.node_id != vehicle.target:
+                    self._replan(vehicle)
+            else:
+                self._advance(vehicle)
             if not vehicle.path and vehicle.node_id == vehicle.target:
                 self._arrive(vehicle)
 
@@ -123,8 +149,33 @@ class FleetAgent(Agent):
             return False
         self._stuck.discard(vehicle.id)
         vehicle.path = route.path[1:]
+        self.world.count("reroutes")
         via = " → ".join(self.world.nodes[n].name for n in route.path)
         self.report("reroute", f"{vehicle.id} rerouted to {target_name} via {via} ({route.km} km).")
+        return True
+
+    def apply_gps(self, vehicle: Vehicle, lat: float, lon: float, zone_id: str) -> None:
+        """Record a real GPS fix and snap the vehicle to its nearest zone."""
+        vehicle.gps = (lat, lon)
+        vehicle.gps_at = self.clock()
+        if zone_id == vehicle.node_id:
+            return
+        vehicle.node_id = zone_id
+        vehicle.progress_km = 0.0
+        if zone_id in vehicle.path:
+            vehicle.path = vehicle.path[vehicle.path.index(zone_id) + 1 :]
+        else:
+            vehicle.path = []  # driver left the planned route; replan from here
+        self.report("gps", f"{vehicle.id} GPS: now at {self.world.nodes[zone_id].name}.")
+
+    def confirm_arrival(self, vehicle: Vehicle) -> bool:
+        """Driver confirms arrival at the current target (pickup or drop-off)."""
+        if vehicle.target is None:
+            return False
+        vehicle.node_id = vehicle.target
+        vehicle.path = []
+        vehicle.progress_km = 0.0
+        self._arrive(vehicle)
         return True
 
     def _arrive(self, vehicle: Vehicle) -> None:
@@ -138,13 +189,17 @@ class FleetAgent(Agent):
             vehicle.load = dict(leg.items)
             vehicle.phase = VehiclePhase.TO_DROPOFF
             vehicle.target = order.destination
-            vehicle.path = []
+            route = self.router.shortest_path(vehicle.node_id, order.destination, amphibious=vehicle.amphibious)
+            vehicle.path = route.path[1:] if route else []  # empty: replanned (or held) next tick
             self.report("pickup", f"{vehicle.id} loaded {_fmt(leg.items)} at {supplier.name}.")
             return
         # Drop-off complete.
         for item, qty in leg.items.items():
             order.delivered[item] = order.delivered.get(item, 0) + qty
         leg.delivered = True
+        self.world.count("deliveries")
+        if vehicle.amphibious:
+            self.world.count("boat_deliveries")
         dest = self.world.nodes[order.destination].name
         self.report("delivery", f"{vehicle.id} delivered {_fmt(leg.items)} to {dest} for {order.id}.")
         self._release(vehicle)

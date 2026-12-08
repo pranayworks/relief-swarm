@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="ReliefSwarm: an AI agent swarm that coordinates emergency supply deliveries during floods.">
+  <meta name="description" content="ReliefSwarm: an AI agent swarm that coordinates emergency supply deliveries during Hyderabad floods.">
   <title>ReliefSwarm · Emergency Logistics Command</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f97316'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
@@ -17,17 +17,23 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>ReliefSwarm</h1>
-        <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · Chennai flood scenario</p>
+        <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · Hyderabad urban floods</p>
       </div>
     </div>
+    <div class="mode-switch" role="group" aria-label="Operating mode">
+      <button type="button" class="mode-btn" data-mode="drill" aria-pressed="true">Drill</button>
+      <button type="button" class="mode-btn" data-mode="live" aria-pressed="false">Live</button>
+    </div>
     <dl class="status-chips" aria-label="System status">
-      <div class="chip"><dt>Sim minute</dt><dd id="clock">0</dd></div>
+      <div class="chip"><dt>Minute</dt><dd id="clock">0</dd></div>
       <div class="chip"><dt>Gemini</dt><dd id="ai-status">…</dd></div>
       <div class="chip"><dt>Live weather</dt><dd id="weather-status">…</dd></div>
     </dl>
     <div class="top-actions">
       <button type="button" id="btn-sitrep" class="btn btn-primary">Situation report</button>
-      <button type="button" id="btn-reset" class="btn btn-ghost">Reset scenario</button>
+      <button type="button" id="btn-alert" class="btn">Public alert</button>
+      <a class="btn btn-ghost" href="/driver" target="_blank" rel="noopener">Driver app</a>
+      <button type="button" id="btn-reset" class="btn btn-ghost">Reset</button>
     </div>
   </header>
 
@@ -40,16 +46,22 @@
       <div class="metric"><span class="metric-value" id="m-units">0</span><span class="metric-label">Units delivered</span></div>
       <div class="metric"><span class="metric-value" id="m-avg">–</span><span class="metric-label">Avg delivery (min)</span></div>
       <div class="metric"><span class="metric-value" id="m-busy">0</span><span class="metric-label">Vehicles on mission</span></div>
+      <div class="metric"><span class="metric-value" id="m-people">0</span><span class="metric-label">People supplied (est.)</span></div>
+      <div class="metric"><span class="metric-value" id="m-forecast">0</span><span class="metric-label">Zones forecast to flood</span></div>
+      <div class="metric"><span class="metric-value" id="m-pre">0</span><span class="metric-label">Pre-positioned orders</span></div>
+      <div class="metric"><span class="metric-value" id="m-boat">0</span><span class="metric-label">Boat deliveries</span></div>
+      <div class="metric"><span class="metric-value" id="m-gps">0</span><span class="metric-label">Vehicles on live GPS</span></div>
+      <div class="metric"><span class="metric-value" id="m-reroutes">0</span><span class="metric-label">Reroutes around hazards</span></div>
     </section>
 
     <div class="layout">
       <section class="panel map-panel" aria-labelledby="map-title">
         <div class="panel-head">
           <h2 id="map-title">Operations map</h2>
-          <p class="hint">Storm band moves inland; agents reroute around water in real time.</p>
+          <p class="hint" id="mode-hint">Drill: a cloudburst crosses the city; agents act before and during flooding.</p>
         </div>
-        <svg id="map" viewBox="0 0 600 620" role="img" aria-labelledby="map-svg-title map-svg-desc">
-          <title id="map-svg-title">Map of Chennai relief zones</title>
+        <svg id="map" viewBox="0 0 600 560" role="img" aria-labelledby="map-svg-title map-svg-desc">
+          <title id="map-svg-title">Map of Hyderabad relief zones</title>
           <desc id="map-svg-desc">Zones, roads, suppliers and vehicles. The same data is available in the zone table below the map.</desc>
         </svg>
         <ul class="legend" aria-label="Map legend">
@@ -59,12 +71,15 @@
           <li><span class="sw sw-blocked" aria-hidden="true"></span>Closed road</li>
           <li><span class="sw sw-supplier" aria-hidden="true"></span>Supplier</li>
           <li><span class="sw sw-shelter" aria-hidden="true"></span>Shelter</li>
+          <li><span class="sw sw-forecast" aria-hidden="true"></span>Forecast to flood</li>
+          <li><span class="sw sw-river" aria-hidden="true"></span>Musi river / Hussain Sagar</li>
+          <li><span class="sw sw-gps" aria-hidden="true"></span>Live GPS vehicle</li>
         </ul>
         <details class="zone-details">
           <summary>Zone status table</summary>
           <table class="data-table">
             <caption class="visually-hidden">Hazard level for each zone</caption>
-            <thead><tr><th scope="col">Zone</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Live rain (mm/h)</th></tr></thead>
+            <thead><tr><th scope="col">Zone</th><th scope="col">తెలుగు</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Forecast</th><th scope="col">Rain now (mm/h)</th><th scope="col">Rain ahead (mm)</th></tr></thead>
             <tbody id="zone-rows"></tbody>
           </table>
         </details>
@@ -81,13 +96,35 @@
           </div>
         </section>
 
+        <section class="panel" aria-labelledby="alert-title" id="alert-panel" hidden>
+          <div class="panel-head">
+            <h2 id="alert-title">Public alert (SMS draft)</h2>
+            <span class="badge" id="alert-source"></span>
+          </div>
+          <div class="alerts">
+            <p><strong>English</strong><span id="alert-en" lang="en"></span></p>
+            <p><strong>తెలుగు</strong><span id="alert-te" lang="te"></span></p>
+            <p><strong>اردو</strong><span id="alert-ur" lang="ur" dir="rtl"></span></p>
+          </div>
+        </section>
+
         <section class="panel" aria-labelledby="request-title">
           <div class="panel-head"><h2 id="request-title">Request supplies</h2></div>
           <form id="nl-form" class="stack" novalidate>
-            <label for="nl-text">Describe the need in plain language</label>
+            <label for="nl-text">Describe the need in English, తెలుగు, اردو or हिन्दी, or speak it</label>
             <textarea id="nl-text" name="text" rows="2" maxlength="500" required
-              placeholder="e.g. Urgent: 300 water bottles and 60 medical kits for the Velachery shelter"></textarea>
-            <button type="submit" class="btn">Parse with Gemini</button>
+              placeholder="e.g. Urgent: 300 water bottles and 60 medical kits for the Tolichowki shelter"></textarea>
+            <div class="row">
+              <button type="submit" class="btn">Parse with Gemini</button>
+              <label class="visually-hidden" for="voice-lang">Voice language</label>
+              <select id="voice-lang" class="compact" hidden>
+                <option value="en-IN">English</option>
+                <option value="te-IN">తెలుగు</option>
+                <option value="ur-IN">اردو</option>
+                <option value="hi-IN">हिन्दी</option>
+              </select>
+              <button type="button" id="btn-voice" class="btn" aria-pressed="false" hidden>🎤 Speak</button>
+            </div>
           </form>
 
           <form id="order-form" class="order-form" novalidate>
@@ -149,7 +186,7 @@
         <div class="panel-head"><h2 id="orders-title">Relief orders</h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="orders-title">
           <table class="data-table">
-            <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested</th></tr></thead>
+            <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested · why</th></tr></thead>
             <tbody id="order-rows"></tbody>
           </table>
         </div>
@@ -166,7 +203,17 @@
       </section>
 
       <section class="panel" aria-labelledby="supply-title">
-        <div class="panel-head"><h2 id="supply-title">Supplier inventory</h2></div>
+        <div class="panel-head"><h2 id="supply-title">Supplier inventory</h2><p class="hint">Suppliers report real stock here</p></div>
+        <form id="stock-form" class="stock-form" novalidate>
+          <div class="field"><label for="s-supplier">Supplier</label><select id="s-supplier" name="supplier"></select></div>
+          <div class="field"><label for="s-item">Item</label>
+            <select id="s-item" name="item">
+              <option value="water">Water</option><option value="food">Food</option>
+              <option value="medical">Medical</option><option value="blankets">Blankets</option>
+            </select></div>
+          <div class="field"><label for="s-qty">In stock now</label><input id="s-qty" name="quantity" type="number" min="0" max="100000" step="10" value="0" inputmode="numeric"></div>
+          <button type="submit" class="btn">Update stock</button>
+        </form>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="supply-title">
           <table class="data-table">
             <thead><tr><th scope="col">Supplier</th><th scope="col">Water</th><th scope="col">Food</th><th scope="col">Medical</th><th scope="col">Blankets</th></tr></thead>
@@ -183,7 +230,7 @@
   </main>
 
   <footer class="footer">
-    <p>Built with FastAPI, Gemini (Google Gen AI SDK / Vertex AI), Open-Meteo live weather, deployed on Google Cloud Run.</p>
+    <p>Built with FastAPI, Gemini (Google Gen AI SDK / Vertex AI), Open-Meteo live weather and forecasts, deployed on Google Cloud Run. Emergency: dial 112.</p>
   </footer>
 </body>
 </html>

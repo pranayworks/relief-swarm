@@ -1,14 +1,16 @@
-"""WeatherAgent: monitors rainfall and turns it into flood hazard per zone.
+"""WeatherAgent: monitors rainfall, forecasts flooding, and sets per-zone hazard.
 
-Two signals are fused:
+Signals:
 
-* **Live observations** from the Open-Meteo API (no key required), refreshed
-  at most once per ``weather_ttl_seconds`` for all zones in a single request.
-* **A scenario storm cell** (a cyclone band crossing the city) so the swarm
-  always has an evolving emergency to respond to during a demo.
+* **Live observations and forecast** from the Open-Meteo API (no key needed):
+  current rainfall plus hourly rain forecast for every zone, in one batched
+  request, refreshed at most once per ``ttl_seconds``.
+* **Drill storm** (drill mode only): a cloudburst band crossing Hyderabad from
+  the south-east, so responders can rehearse when the sky is clear.
 
-Rain raises each zone's water level in proportion to how low-lying it is;
-drainage lowers it again. Threshold crossings are reported to the swarm.
+Rain raises each zone's water level in proportion to how flood-prone it is;
+drainage lowers it. The agent also **predicts** each zone's hazard at the end
+of a look-ahead window, so other agents can act *before* an area floods.
 """
 
 from __future__ import annotations
@@ -21,39 +23,47 @@ import httpx
 
 from app.agents.base import Agent
 from app.data import haversine_km
+from app.models import Node
 from app.world import World
 
 logger = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+LIVE_FORECAST_HOURS = 3
 WARNING_LEVEL = 0.5
 FLOOD_LEVEL = 0.8
 
-# Scenario storm: moves from the Bay of Bengal (east) inland (west-south-west).
-STORM_START = (13.02, 80.30)
-STORM_END = (12.90, 80.00)
+# Drill storm: a cloudburst band moving from LB Nagar towards Gachibowli.
+STORM_START = (17.27, 78.60)
+STORM_END = (17.51, 78.33)
 STORM_DURATION_TICKS = 360
-STORM_PEAK_MM_PER_TICK = 2.2
-STORM_RADIUS_KM = 7.0
+STORM_PEAK_MM_PER_TICK = 1.7
+STORM_RADIUS_KM = 4.0
 RAIN_TO_WATER = 0.016
-DRAINAGE_PER_TICK = 0.004
+DRAINAGE_PER_TICK = 0.005
+DRILL_LOOKAHEAD_TICKS = 45
+LIVE_LOOKAHEAD_TICKS = LIVE_FORECAST_HOURS * 60
 
 
 class WeatherAgent(Agent):
     name = "WeatherAgent"
 
-    def __init__(self, world: World, *, live: bool, ttl_seconds: float) -> None:
+    def __init__(self, world: World, *, drill: bool, live_fetch: bool, ttl_seconds: float) -> None:
         super().__init__(world)
-        self.live = live
+        self.drill = drill
+        self.live_fetch = live_fetch
         self.ttl_seconds = ttl_seconds
+        self.lookahead = DRILL_LOOKAHEAD_TICKS if drill else LIVE_LOOKAHEAD_TICKS
         self._last_fetch: float | None = None
-        self.live_status = "disabled" if not live else "pending"
+        self._live_forecast_mm: dict[str, float] = {}
+        self._forecast_flagged: set[str] = set()
+        self.live_status = "pending" if live_fetch else "disabled"
 
     # ------------------------------------------------------------------ #
-    # Scenario storm
+    # Drill storm
     # ------------------------------------------------------------------ #
     def storm_position(self, tick: int) -> tuple[float, float] | None:
-        if tick > STORM_DURATION_TICKS:
+        if not self.drill or tick > STORM_DURATION_TICKS:
             return None
         t = tick / STORM_DURATION_TICKS
         lat = STORM_START[0] + (STORM_END[0] - STORM_START[0]) * t
@@ -61,11 +71,10 @@ class WeatherAgent(Agent):
         return lat, lon
 
     def storm_rain_at(self, lat: float, lon: float, tick: int) -> float:
-        """Rain in mm for one tick at a location (Gaussian rain band)."""
+        """Drill rain in mm for one tick at a location (Gaussian rain band)."""
         centre = self.storm_position(tick)
         if centre is None:
             return 0.0
-        # Storm intensifies over the first 15% of its life, then holds.
         ramp = min(1.0, tick / (STORM_DURATION_TICKS * 0.15) + 0.2)
         d = haversine_km(lat, lon, *centre)
         return STORM_PEAK_MM_PER_TICK * ramp * math.exp(-(d * d) / (2 * STORM_RADIUS_KM**2))
@@ -74,7 +83,7 @@ class WeatherAgent(Agent):
     # Live weather (Open-Meteo, batched: one HTTP call for every zone)
     # ------------------------------------------------------------------ #
     async def refresh_live(self, client: httpx.AsyncClient | None = None) -> None:
-        if not self.live:
+        if not self.live_fetch:
             return
         if self._last_fetch is not None and time.monotonic() - self._last_fetch < self.ttl_seconds:
             return
@@ -84,6 +93,9 @@ class WeatherAgent(Agent):
             "latitude": ",".join(f"{n.lat:.4f}" for n in nodes),
             "longitude": ",".join(f"{n.lon:.4f}" for n in nodes),
             "current": "precipitation,wind_speed_10m",
+            "hourly": "precipitation",
+            "forecast_hours": str(LIVE_FORECAST_HOURS),
+            "timezone": "Asia/Kolkata",
         }
         try:
             if client is None:
@@ -98,12 +110,15 @@ class WeatherAgent(Agent):
                 current = reading.get("current", {})
                 node.live_rain_mm = float(current.get("precipitation") or 0.0)
                 node.live_wind_kmh = float(current.get("wind_speed_10m") or 0.0)
+                hourly = reading.get("hourly", {}).get("precipitation") or []
+                self._live_forecast_mm[node.id] = float(sum(v or 0.0 for v in hourly[:LIVE_FORECAST_HOURS]))
             self.live_status = "ok"
-            wettest = max(nodes, key=lambda n: n.live_rain_mm)
+            wettest = max(nodes, key=lambda n: n.live_rain_mm + self._live_forecast_mm.get(n.id, 0.0))
             self.report(
                 "observation",
-                f"Live weather refreshed for {len(nodes)} zones; wettest is "
-                f"{wettest.name} at {wettest.live_rain_mm:.1f} mm/h.",
+                f"Live weather for {len(nodes)} zones: wettest is {wettest.name} "
+                f"({wettest.live_rain_mm:.1f} mm/h now, "
+                f"{self._live_forecast_mm.get(wettest.id, 0.0):.1f} mm forecast next {LIVE_FORECAST_HOURS} h).",
             )
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             self.live_status = "unavailable"
@@ -114,12 +129,33 @@ class WeatherAgent(Agent):
         tick = self.world.tick
         for node in self.world.nodes.values():
             before = node.hazard
-            rain = self.storm_rain_at(node.lat, node.lon, tick)
-            rain += node.live_rain_mm / 60.0  # mm/h -> mm per 1-minute tick
+            rain = self.storm_rain_at(node.lat, node.lon, tick) + node.live_rain_mm / 60.0
             node.water_level += rain * RAIN_TO_WATER * (0.3 + node.base_flood_risk)
             node.water_level -= DRAINAGE_PER_TICK * (1.2 - node.base_flood_risk)
             node.water_level = max(0.0, min(1.2, node.water_level))
             self._report_crossing(node.name, before, node.hazard)
+            self._forecast(node)
+
+    def _forecast(self, node: Node) -> None:
+        """Expected hazard ``lookahead`` minutes from now."""
+        tick = self.world.tick
+        storm_mm = sum(self.storm_rain_at(node.lat, node.lon, tick + k) * 5 for k in range(5, self.lookahead + 1, 5))
+        live_mm = self._live_forecast_mm.get(node.id, node.live_rain_mm * LIVE_FORECAST_HOURS)
+        live_mm *= self.lookahead / LIVE_LOOKAHEAD_TICKS
+        node.forecast_mm = round(storm_mm + live_mm, 1)
+        gain = node.forecast_mm * RAIN_TO_WATER * (0.3 + node.base_flood_risk)
+        drain = DRAINAGE_PER_TICK * self.lookahead * (1.2 - node.base_flood_risk)
+        node.predicted_hazard = round(max(0.0, min(1.0, node.water_level + gain - drain)), 3)
+        if node.predicted_hazard >= FLOOD_LEVEL and node.hazard < WARNING_LEVEL:
+            if node.id not in self._forecast_flagged:
+                self._forecast_flagged.add(node.id)
+                self.report(
+                    "forecast",
+                    f"Forecast: {node.name} likely to flood within ~{self.lookahead} min "
+                    f"({node.forecast_mm:.0f} mm expected). Pre-positioning advised.",
+                )
+        elif node.predicted_hazard < WARNING_LEVEL:
+            self._forecast_flagged.discard(node.id)
 
     def _report_crossing(self, name: str, before: float, after: float) -> None:
         if before < FLOOD_LEVEL <= after:

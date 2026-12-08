@@ -37,6 +37,10 @@ class Settings:
     seconds_per_tick: float
     max_ticks_per_request: int
     rate_limit_per_minute: int
+    mode: str = "drill"  # "drill" (rehearsal storm) or "live" (real weather only)
+    live_seconds_per_tick: float = 60.0  # live mode runs in real time
+    ops_access_code: str | None = None  # optional: protects control-room actions
+    driver_access_code: str | None = None  # optional: protects driver GPS updates
 
     @property
     def ai_enabled(self) -> bool:
@@ -54,6 +58,10 @@ def load_settings() -> Settings:
         seconds_per_tick=_env_float("SECONDS_PER_TICK", 2.0),
         max_ticks_per_request=int(_env_float("MAX_TICKS_PER_REQUEST", 30)),
         rate_limit_per_minute=int(_env_float("RATE_LIMIT_PER_MINUTE", 120)),
+        mode="live" if os.getenv("MODE", "drill").strip().lower() == "live" else "drill",
+        live_seconds_per_tick=_env_float("LIVE_SECONDS_PER_TICK", 60.0),
+        ops_access_code=os.getenv("OPS_ACCESS_CODE") or None,
+        driver_access_code=os.getenv("DRIVER_ACCESS_CODE") or None,
     )
 
 

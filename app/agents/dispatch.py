@@ -15,9 +15,10 @@ tick, so they are dispatched automatically as soon as water recedes.
 from __future__ import annotations
 
 from app.agents.base import Agent
-from app.agents.fleet import FleetAgent
+from app.agents.fleet import FleetAgent, VehiclePlan
 from app.agents.routing import Route, RouteAgent
-from app.agents.supply import SupplyAgent
+from app.agents.supply import SourcingOption, SupplyAgent
+from app.agents.weather import FLOOD_LEVEL, WARNING_LEVEL
 from app.models import Leg, Order, OrderStatus
 from app.world import World
 
@@ -70,6 +71,7 @@ class DispatchAgent(Agent):
             if plan is None:
                 continue
             load = _fill(option.available, plan.vehicle.capacity)
+            reason = self._explain(order, option, plan, len(options))
             self.supply.reserve(option.supplier, load)
             for item, qty in load.items():
                 order.remaining[item] -= qty
@@ -79,6 +81,7 @@ class DispatchAgent(Agent):
                 supplier_id=option.supplier.id,
                 vehicle_id=plan.vehicle.id,
                 items=load,
+                reason=reason,
             )
             self.world.legs[leg.id] = leg
             order.legs.append(leg.id)
@@ -96,6 +99,32 @@ class DispatchAgent(Agent):
         if order.status is not OrderStatus.PENDING:
             order.status = OrderStatus.PENDING
         return "waiting"
+
+    def _explain(self, order: Order, option: SourcingOption, plan: VehiclePlan, n_suppliers: int) -> str:
+        """Plain-language justification for the plan, shown to human responders."""
+        nodes = self.world.nodes
+        needed = sum(order.remaining.values())
+        parts = [
+            f"Supplier {option.supplier.name}: covers {sum(option.available.values())}/{needed} "
+            f"outstanding units via the safest reachable route ({n_suppliers} supplier(s) considered).",
+        ]
+        vehicle = f"{plan.vehicle.id} ({plan.vehicle.kind.value}), ETA {plan.eta_ticks:.0f} min"
+        if plan.runner_up:
+            vehicle += f" vs next best {plan.runner_up[0]} at {plan.runner_up[1]:.0f} min"
+        parts.append(f"Vehicle {vehicle}; {plan.candidates} idle vehicle(s) compared.")
+        if plan.vehicle.amphibious and nodes[order.destination].hazard >= WARNING_LEVEL:
+            parts.append("Boat chosen because the destination is flooded or flooding.")
+        route_nodes = set(plan.to_pickup.path) | set(plan.to_dropoff.path)
+        avoided = sorted(
+            n.name
+            for n in nodes.values()
+            if n.hazard >= FLOOD_LEVEL and n.id not in route_nodes and not plan.vehicle.amphibious
+        )
+        if avoided:
+            parts.append(f"Route avoids flooded {', '.join(avoided[:4])}.")
+        via = " → ".join(nodes[n].name for n in plan.to_dropoff.path)
+        parts.append(f"Delivery route: {via} ({plan.to_dropoff.km} km).")
+        return " ".join(parts)
 
     def _set_status(self, order: Order, status: OrderStatus, message: str) -> None:
         if order.status is not status:
