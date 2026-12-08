@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app import data
 from app.models import Edge, Emergency, Event, Leg, Message, Node, Order, Supplier, Vehicle
@@ -36,6 +36,8 @@ class World:
     subscribers: dict[str, dict[str, str]] = field(default_factory=dict)  # phone -> {zone, language}; never public
     shelter_codes: dict[str, str] = field(default_factory=dict)  # shelter zone -> 4-digit hand-over code
     safe_checkins: dict[str, int] = field(default_factory=dict)  # zone -> people who reported themselves safe
+    missing: dict[str, Any] = field(default_factory=dict)  # id -> community.MissingPerson
+    volunteers: dict[str, Any] = field(default_factory=dict)  # id -> community.Volunteer (phones never public)
     job_started: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick its current job began
     pinged: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of the last automatic status check
     history: deque[dict] = field(default_factory=lambda: deque(maxlen=MAX_HISTORY))  # replay frames

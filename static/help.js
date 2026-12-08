@@ -56,11 +56,27 @@ function locate(label) {
 }
 
 function showTab(name) {
-  for (const tab of ["sos", "safe", "shelter", "sms"]) {
+  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "volunteer"]) {
     $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
     $(`pane-${tab}`).hidden = tab !== name;
   }
   if (name === "shelter") loadShelters();
+  if (name === "missing") loadMissing();
+}
+
+async function loadMissing() {
+  const q = $("missing-q").value.trim();
+  try {
+    const rows = await (await fetch(`/api/missing?q=${encodeURIComponent(q)}`)).json();
+    $("missing-list").replaceChildren(...(rows.length ? rows.map((p) => el("li", { className: p.status === "found" ? "found" : "" }, [
+      el("div", {}, [
+        el("strong", { text: `${p.name}${p.age !== null ? `, ${p.age}` : ""}` }),
+        el("div", { className: "hint", text: `${t("Last seen area")}: ${p.area}${p.description ? ` · ${p.description}` : ""}` }),
+      ]),
+      el("span", { className: `pill ${p.status === "found" ? "s-delivered" : "p-critical"}`,
+        text: p.status === "found" ? `${t("Found")}${p.found_at ? ` · ${p.found_at}` : ""}` : t("Missing") }),
+    ])) : [el("li", { text: t(q ? "No one found with that name." : "No missing-person reports yet.") })]));
+  } catch { say(t("Couldn't load areas. Check your connection."), "error"); }
 }
 
 async function loadShelters() {
@@ -132,6 +148,11 @@ function showNetwork() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  let lang = "en";
+  try { lang = localStorage.getItem("reliefswarm.lang") || (navigator.language || "en").slice(0, 2); } catch { /* private mode */ }
+  $("ui-lang").value = ["en", "te", "hi", "ur"].includes(lang) ? lang : "en";
+  applyLanguage($("ui-lang").value);
+  $("ui-lang").addEventListener("change", () => applyLanguage($("ui-lang").value));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   window.addEventListener("online", flushQueue);
   window.addEventListener("offline", showNetwork);
@@ -148,17 +169,43 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) { if (!cached) throw err; state = cached; }
     $("city").textContent = state.city.name;
     const zones = [...state.zones].sort((a, b) => a.name.localeCompare(b.name));
-    for (const id of ["sos-zone", "safe-zone", "zone"]) $(id).replaceChildren(...zones.map((z) => el("option", { value: z.id, text: z.name })));
+    for (const id of ["sos-zone", "safe-zone", "zone", "mp-zone", "vol-zone"]) $(id).replaceChildren(...zones.map((z) => el("option", { value: z.id, text: z.name })));
     $("lang").replaceChildren(...["English", ...state.city.languages].map((l) => el("option", { value: l, text: l })));
     flushQueue();
   } catch { say("Couldn't load areas. Check your connection.", "error"); }
 
-  for (const tab of ["sos", "safe", "shelter", "sms"]) $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
+  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "volunteer"]) $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
   if (location.pathname === "/alerts") showTab("sms");
 
   $("sos-gps").addEventListener("click", () => locate("sos-where"));
   $("safe-gps").addEventListener("click", () => locate(null));
   $("shelter-gps").addEventListener("click", async () => { if (await locate(null)) loadShelters(); });
+
+  $("missing-search").addEventListener("submit", (event) => { event.preventDefault(); loadMissing(); });
+  $("missing-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("mp-name").value.trim();
+    if (!name) { say(t("Please enter the person's name."), "error"); return; }
+    try {
+      const age = Number.parseInt($("mp-age").value, 10);
+      const res = await post("/api/missing", { name, zone: $("mp-zone").value, description: $("mp-desc").value.trim(),
+        contact: $("mp-contact").value.trim(), ...(Number.isNaN(age) ? {} : { age }) });
+      say(`${t("Reported")}: ${res.name} (${res.id}). ${t("All rescue teams have been told to look out.")}`, "success");
+      event.target.reset();
+      loadMissing();
+    } catch (err) { say(err.message, "error"); }
+  });
+  $("volunteer-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const skills = [...document.querySelectorAll('input[name="skill"]:checked')].map((box) => box.value);
+    if (!skills.length) { say(t("Tick at least one way you can help."), "error"); return; }
+    try {
+      const res = await post("/api/volunteers", { name: $("vol-name").value.trim(), phone: $("vol-phone").value.trim(),
+        zone: $("vol-zone").value, skills, note: $("vol-note").value.trim() });
+      say(`${t("Thank you! You're registered as a volunteer in")} ${res.area}. ${t("The control room may call you.")}`, "success");
+      event.target.reset();
+    } catch (err) { say(err.message, "error"); }
+  });
 
   $("sos").addEventListener("submit", async (event) => {
     event.preventDefault();

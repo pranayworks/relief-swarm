@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, cities
+from app import community as cm
 from app.config import Settings, settings
 from app.media import MediaError, MediaStore
 from app.models import (
@@ -631,6 +632,70 @@ def create_app(
             + ". Stay safe, keep phone on. Emergency: 112."
         )
         return Response(twiml(reply), media_type="application/xml")
+
+    # ---- community: missing-person finder and volunteers -----------------
+    def community_call(swarm: Swarm, fn, *args):  # noqa: ANN001
+        try:
+            return fn(swarm.world, *args)
+        except cm.CommunityError as exc:
+            status = 404 if str(exc).startswith("unknown person") or str(exc).startswith("unknown volunteer") else 422
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+    @app.post("/api/missing", status_code=201)
+    async def report_missing(body: cm.MissingIn, request: Request) -> dict[str, Any]:
+        """A family reports a missing person; every team gets a look-out message."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            person = community_call(swarm, cm.report_missing, body)
+            row = cm.missing_row(swarm.world, person)
+        flush(swarm)
+        return row
+
+    @app.get("/api/missing")
+    async def search_missing(request: Request, q: str = "", zone: str | None = None) -> list[dict[str, Any]]:
+        """Search the missing-person register by name or description, optionally by area."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            return cm.search_missing(swarm.world, q[:80], zone)
+
+    @app.post("/api/missing/{person_id}/found", dependencies=[Depends(ops_guard)])
+    async def found_missing(person_id: str, body: cm.FoundIn, request: Request) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            person = community_call(swarm, cm.mark_found, person_id[:20], body)
+            return cm.missing_row(swarm.world, person)
+
+    @app.post("/api/volunteers", status_code=201)
+    async def register_volunteer(body: cm.VolunteerIn, request: Request) -> dict[str, Any]:
+        """Local people with boats, tractors or skills sign up to help."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            volunteer = community_call(swarm, cm.register_volunteer, body)
+            return {"id": volunteer.id, "area": swarm.world.nodes[volunteer.zone].name, "status": volunteer.status}
+
+    @app.get("/api/volunteers/nearest")
+    async def nearest_volunteers(request: Request, zone: str, skill: cm.Skill | None = None) -> list[dict[str, Any]]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            if zone not in swarm.world.nodes:
+                raise HTTPException(status_code=422, detail="unknown area")
+            return cm.best_volunteers(swarm.world, zone, skill)
+
+    @app.post("/api/volunteers/{volunteer_id}/call", dependencies=[Depends(ops_guard)])
+    async def call_volunteer(volunteer_id: str, body: cm.CallIn, request: Request) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            volunteer = community_call(swarm, cm.call_volunteer, volunteer_id[:20], body)
+            row = cm.volunteer_row(swarm.world, volunteer)
+        text = f"ReliefSwarm: you are requested for {volunteer.task}. Reply or call the control room. Stay safe."
+        result = await sms.send_many([(volunteer.phone, text)])
+        return row | {"sms": "sent" if result.sent else "preview"}
+
+    @app.post("/api/volunteers/{volunteer_id}/release", dependencies=[Depends(ops_guard)])
+    async def release_volunteer(volunteer_id: str, request: Request) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            return cm.volunteer_row(swarm.world, community_call(swarm, cm.release_volunteer, volunteer_id[:20]))
 
     @app.post("/api/safe", status_code=201)
     async def mark_safe(body: SafeIn, request: Request) -> dict[str, str]:

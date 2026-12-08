@@ -614,6 +614,7 @@ async function render(s) {
   renderTables(s);
   renderNeeds(s.needs, s.deliveries);
   renderShelters(s.shelters);
+  if (s.community) renderCommunity(s.community);
   renderRestock(s.restock);
   renderComms(s);
   renderSubscribers(s);
@@ -942,9 +943,64 @@ function renderShelters(rows) {
     el("td", { className: `num ${r.water_days < 1 ? "low" : ""}`, text: days(r.water_days) }),
     el("td", { className: `num ${r.food_days < 1 ? "low" : ""}`, text: days(r.food_days) }),
     el("td", { className: "num", text: String(r.safe) }),
-    el("td", { text: r.sos ? "🆘 open" : "–" }),
+    el("td", { text: r.sos ? "SOS open" : "–" }),
     el("td", { className: "code", text: r.code || "–" }),
   ])) : [el("tr", {}, [el("td", { colspan: "9", className: "muted", text: "No shelters in this city." })])]);
+}
+
+function renderCommunity(c) {
+  $("missing-badge").textContent = `${c.missing_open} open · ${c.found} found`;
+  $("missing-rows").replaceChildren(...(c.missing.length ? c.missing.map((p) => {
+    const row = el("li", { className: p.status === "found" ? "is-done" : "" }, [
+      el("div", {}, [
+        el("strong", { text: `${p.name}${p.age !== null ? `, ${p.age}` : ""}` }),
+        el("span", { className: "muted", text: ` · ${p.area}${p.description ? ` · ${p.description}` : ""}${p.contact ? ` · family ${p.contact}` : ""}` }),
+      ]),
+    ]);
+    if (p.status === "found") {
+      row.append(el("span", { className: "pill s-delivered", text: `Found${p.found_at ? ` · ${p.found_at}` : ""}` }));
+    } else {
+      const button = el("button", { type: "button", className: "btn btn-small", text: "Mark found" });
+      button.addEventListener("click", async () => {
+        const note = window.prompt(`Where was ${p.name} found? (optional note)`, "") ?? null;
+        if (note === null) return;
+        try { await api(`/api/missing/${encodeURIComponent(p.id)}/found`, { note }); notify("Person found", `${p.name} marked safe.`, "info"); poll(); }
+        catch (err) { setStatus(err.message, "error"); }
+      });
+      row.append(button);
+    }
+    return row;
+  }) : [el("li", { className: "muted", text: "No missing-person reports." })]));
+
+  const skills = Object.entries(c.volunteers_by_skill).map(([k, n]) => `${c.skill_labels[k] || k}: ${n}`).join(" · ");
+  $("vol-badge").textContent = `${c.volunteers_available} available of ${c.volunteers_total}`;
+  $("vol-skills").textContent = skills || "Local people with boats, tractors and skills who signed up to help.";
+  $("vol-rows").replaceChildren(...(c.volunteers.length ? [...c.volunteers].reverse().map((v) => {
+    const row = el("li", { className: v.status === "called" ? "is-busy" : "" }, [
+      el("div", {}, [
+        el("strong", { text: v.name }),
+        el("span", { className: "muted", text: ` · ${v.area} · ${v.skills.map((k) => c.skill_labels[k] || k).join(", ")} · ${v.phone}` }),
+        ...(v.task ? [el("div", { className: "small", text: `On task: ${v.task}` })] : []),
+      ]),
+    ]);
+    const button = el("button", { type: "button", className: `btn btn-small${v.status === "called" ? "" : " btn-primary"}`,
+      text: v.status === "called" ? "Release" : "Call in" });
+    button.addEventListener("click", async () => {
+      try {
+        if (v.status === "called") {
+          await api(`/api/volunteers/${encodeURIComponent(v.id)}/release`, {});
+        } else {
+          const task = window.prompt(`Task for ${v.name}:`, v.skills.includes("boat") ? "Boat rescue" : "Help at relief shelter");
+          if (!task) return;
+          const res = await api(`/api/volunteers/${encodeURIComponent(v.id)}/call`, { task });
+          notify("Volunteer called", `${v.name}: ${res.task} (SMS ${res.sms})`, "info");
+        }
+        poll();
+      } catch (err) { setStatus(err.message, "error"); }
+    });
+    row.append(button);
+    return row;
+  }) : [el("li", { className: "muted", text: "No volunteers yet. Share the citizen page so people can sign up." })]));
 }
 
 function renderRestock(tips) {
@@ -1012,6 +1068,59 @@ function applyTheme(theme) {
   button.setAttribute("aria-pressed", String(theme === "dark"));
   setIcon(button.querySelector("svg"), theme === "dark" ? "sun" : "moon");
   button.querySelector("span").textContent = theme === "dark" ? "Light mode" : "Dark mode";
+}
+
+// ------------------------------------------------------------------ how-to-use tour
+const TOUR = [
+  { view: "overview", target: ".city-form", title: "1. Pick a city and a mode",
+    text: "Choose any Indian city: areas, roads and weather load automatically. Drill plays a simulated cloudburst (1 minute = 2 seconds). Live uses real weather." },
+  { view: "overview", target: '[data-key="map"]', title: "2. Watch the swarm live",
+    text: "Trucks, vans, boats and purple drones move in real time; arrows show their direction. Blue areas are flooding. Seven AI agents plan every route around the water." },
+  { view: "operations", target: '[data-key="request"]', title: "3. Ask for supplies in any language",
+    text: "Type or speak a need in English, Telugu, Hindi or Urdu. The agents pick the depot, the vehicle and the safest road, and explain why." },
+  { view: "overview", target: "#comms", title: "4. Talk to every team",
+    text: "See what drivers report, send one message to all teams or to one vehicle, and use one-tap replies. Emergencies appear as a red banner and a quiet notification." },
+  { view: "public", target: '[data-key="missing"]', title: "5. Help the public",
+    text: "SOS (even by plain SMS with no internet), shelters, missing people, volunteers and multilingual SMS alerts. Share the Citizen help page link from the sidebar." },
+  { view: "overview", target: "#btn-download", title: "6. Download the report",
+    text: "One click saves the shift report for Excel or Google Sheets. The Shift report page prints it as a PDF." },
+];
+const tour = { step: 0, target: null };
+
+function showTourStep(index) {
+  tour.step = Math.max(0, Math.min(TOUR.length - 1, index));
+  const step = TOUR[tour.step];
+  setView(step.view);
+  tour.target?.classList.remove("tour-target");
+  tour.target = document.querySelector(step.target);
+  tour.target?.classList.add("tour-target");
+  tour.target?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  $("tour-step").textContent = `Step ${tour.step + 1} of ${TOUR.length}`;
+  $("tour-title").textContent = step.title;
+  $("tour-text").textContent = step.text;
+  $("tour-back").disabled = tour.step === 0;
+  $("tour-next").textContent = tour.step === TOUR.length - 1 ? "Finish" : "Next";
+  $("tour").hidden = false;
+  $("tour-next").focus();
+}
+
+function endTour() {
+  $("tour").hidden = true;
+  tour.target?.classList.remove("tour-target");
+  tour.target = null;
+  try { localStorage.setItem("reliefswarm.toured", "1"); } catch { /* private mode */ }
+  setView("overview");
+}
+
+function initTour() {
+  $("btn-tour").addEventListener("click", () => showTourStep(0));
+  $("tour-next").addEventListener("click", () => (tour.step === TOUR.length - 1 ? endTour() : showTourStep(tour.step + 1)));
+  $("tour-back").addEventListener("click", () => showTourStep(tour.step - 1));
+  $("tour-skip").addEventListener("click", endTour);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !$("tour").hidden) endTour(); });
+  let seen = false;
+  try { seen = localStorage.getItem("reliefswarm.toured") === "1"; } catch { /* private mode */ }
+  if (!seen) setTimeout(() => showTourStep(0), 1200);
 }
 
 function initViews() {
@@ -1425,6 +1534,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.append(el("div", { id: "sr-alerts", className: "visually-hidden", role: "alert" }));
   initPanels();
   initViews();
+  initTour();
   initMap();
   loadCityPicks();
   initVoice();

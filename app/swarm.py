@@ -21,6 +21,7 @@ from typing import Any
 
 from app.agents import CommanderAgent, DemandAgent, DispatchAgent, FleetAgent, RouteAgent, SupplyAgent, WeatherAgent
 from app.cities import CityScenario, hyderabad
+from app.community import community_summary
 from app.config import Settings
 from app.data import haversine_km, nearest_node
 from app.models import (
@@ -790,6 +791,7 @@ class Swarm:
             "shelters": self.shelter_board(),
             "restock": self.restock_suggestions(),
             "safe_total": sum(w.safe_checkins.values()),
+            "community": community_summary(w),
             "messages": [_message_dict(m) for m in list(w.messages)[-80:]],
             "fleet_board": self.fleet_board(),
             "quick_replies": QUICK_REPLIES,

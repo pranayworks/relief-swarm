@@ -30,6 +30,7 @@
     <ul class="nav-list">
       <li><a class="nav-item" href="/driver" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg><span>Driver app</span></a></li>
       <li><a class="nav-item" href="/help" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Citizen help page</span></a></li>
+      <li><button type="button" class="nav-item" id="btn-tour"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>How to use</span></button></li>
       <li><a class="nav-item" href="/report" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#file"/></svg><span>Shift report</span></a></li>
       <li><a class="nav-item" href="/api/report?format=json" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#download"/></svg><span>Report data (JSON)</span></a></li>
     </ul>
@@ -327,6 +328,18 @@
         </div>
       </section>
 
+      <section data-view="public" class="panel" data-key="missing" aria-labelledby="missing-title">
+        <div class="panel-head"><h2 id="missing-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Missing people</span></h2><span class="badge" id="missing-badge">0 open</span></div>
+        <p class="hint">Reported by families on the citizen page. Every team gets a look-out message.</p>
+        <ul id="missing-rows" class="restock-list community-list" aria-live="polite"></ul>
+      </section>
+
+      <section data-view="public" class="panel" data-key="volunteers" aria-labelledby="vol-title">
+        <div class="panel-head"><h2 id="vol-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg><span>Volunteers</span></h2><span class="badge" id="vol-badge">0 available</span></div>
+        <p class="hint" id="vol-skills">Local people with boats, tractors and skills who signed up to help.</p>
+        <ul id="vol-rows" class="restock-list community-list" aria-live="polite"></ul>
+      </section>
+
       <section data-view="fleet" class="panel" data-key="fleet" data-collapsed aria-labelledby="fleet-title">
         <div class="panel-head"><h2 id="fleet-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#truck"/></svg><span>Fleet</span></h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="fleet-title">
@@ -423,5 +436,16 @@
   </div>
   </div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="tour" class="tour" role="dialog" aria-modal="false" aria-labelledby="tour-title" hidden>
+  <p class="tour-step" id="tour-step">Step 1 of 6</p>
+  <h2 id="tour-title">Welcome</h2>
+  <p id="tour-text"></p>
+  <div class="tour-actions">
+    <button type="button" class="btn btn-ghost btn-small" id="tour-skip">Skip tour</button>
+    <span class="tour-spacer"></span>
+    <button type="button" class="btn btn-small" id="tour-back">Back</button>
+    <button type="button" class="btn btn-primary btn-small" id="tour-next">Next</button>
+  </div>
+</div>
 </body>
 </html>

@@ -6,6 +6,7 @@
   <meta name="description" content="Flood help: send an SOS, tell family you're safe, find the nearest shelter, get SMS alerts.">
   <title>Flood help · ReliefSwarm</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/help.js" defer></script>
 </head>
 <body class="driver citizen">
@@ -15,6 +16,10 @@
       <span class="brand-mark" aria-hidden="true"><svg class="ic"><use href="/static/icons.svg#droplet"/></svg></span>
       <div><h1>Flood help · <span id="city">your city</span></h1><p class="tagline">Emergency? Call <a href="tel:112">112</a> first.</p></div>
     </div>
+    <label for="ui-lang" class="visually-hidden">Language</label>
+    <select id="ui-lang" class="compact lang-pick">
+      <option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option><option value="ur">اردو</option>
+    </select>
   </header>
   <main id="main" tabindex="-1" class="driver-main">
     <nav class="help-tabs" role="tablist" aria-label="What do you need?">
@@ -22,6 +27,8 @@
       <button type="button" role="tab" id="tab-safe" aria-controls="pane-safe" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check"/></svg> I'm safe</button>
       <button type="button" role="tab" id="tab-shelter" aria-controls="pane-shelter" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#home"/></svg> Shelters</button>
       <button type="button" role="tab" id="tab-sms" aria-controls="pane-sms" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg> SMS alerts</button>
+      <button type="button" role="tab" id="tab-missing" aria-controls="pane-missing" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg> Missing people</button>
+      <button type="button" role="tab" id="tab-volunteer" aria-controls="pane-volunteer" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg> Volunteer</button>
     </nav>
 
     <p id="msg" class="form-status" role="status" aria-live="polite"></p>
@@ -105,6 +112,57 @@
         <label for="stop-phone" class="visually-hidden">Mobile number to unsubscribe</label>
         <input id="stop-phone" type="tel" inputmode="tel" maxlength="16" placeholder="Stop alerts: your number">
         <button type="submit" class="btn">Unsubscribe</button>
+      </form>
+    </section>
+
+    <section id="pane-missing" role="tabpanel" aria-labelledby="tab-missing" class="panel" hidden>
+      <h2>Find or report a missing person</h2>
+      <form id="missing-search" class="composer-row" novalidate role="search">
+        <label for="missing-q" class="visually-hidden">Search by name</label>
+        <input id="missing-q" type="search" maxlength="80" placeholder="Search by name">
+        <button type="submit" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#focus"/></svg> Search</button>
+      </form>
+      <ul id="missing-list" class="shelter-list" aria-live="polite"></ul>
+      <h3 class="sub-head">Report a missing person</h3>
+      <form id="missing-form" class="stack" novalidate>
+        <label for="mp-name">Full name</label>
+        <input id="mp-name" type="text" maxlength="80" autocomplete="off" required>
+        <label for="mp-age">Age</label>
+        <input id="mp-age" type="number" min="0" max="120" inputmode="numeric">
+        <label for="mp-zone">Last seen area</label>
+        <select id="mp-zone"></select>
+        <label for="mp-desc">Description (clothes, features)</label>
+        <input id="mp-desc" type="text" maxlength="280">
+        <label for="mp-contact">Your phone (only rescuers see it, masked)</label>
+        <input id="mp-contact" type="tel" inputmode="tel" maxlength="16">
+        <button type="submit" class="btn btn-primary"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg> Report missing person</button>
+      </form>
+    </section>
+
+    <section id="pane-volunteer" role="tabpanel" aria-labelledby="tab-volunteer" class="panel" hidden>
+      <h2>Volunteer to help</h2>
+      <p class="hint">The control room calls nearby volunteers when boats, drivers or medical help are needed.</p>
+      <form id="volunteer-form" class="stack" novalidate>
+        <label for="vol-name">Name</label>
+        <input id="vol-name" type="text" maxlength="80" autocomplete="name">
+        <label for="vol-phone">Mobile number</label>
+        <input id="vol-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="16">
+        <label for="vol-zone">Your area</label>
+        <select id="vol-zone"></select>
+        <fieldset class="needs">
+          <legend>What can you offer?</legend>
+          <label class="need"><input type="checkbox" name="skill" value="boat"><span>Has a boat</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="swimmer"><span>Strong swimmer</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="tractor"><span>Tractor / high vehicle</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="driver"><span>Driver with vehicle</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="medical"><span>Doctor / nurse / first aid</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="cooking"><span>Community kitchen</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="electrician"><span>Electrician</span></label>
+          <label class="need"><input type="checkbox" name="skill" value="translator"><span>Translator</span></label>
+        </fieldset>
+        <label for="vol-note">Anything else? (optional)</label>
+        <input id="vol-note" type="text" maxlength="200">
+        <button type="submit" class="btn btn-primary big"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg> Sign up as volunteer</button>
       </form>
     </section>
     <p class="muted small">Your details are used only for flood response and are never shown publicly.</p>
