@@ -107,3 +107,10 @@ def test_dashboard_uses_icons_not_emoji():
     emoji = re.compile("[\U0001f300-\U0001faff]")
     for name in ("index.html", "driver.html", "help.html"):
         assert not emoji.search((STATIC / name).read_text()), name
+
+
+def test_dashboard_is_silent_no_siren_audio():
+    js = (STATIC / "app.js").read_text()
+    assert "AudioContext" not in js and "playSiren" not in js and "createOscillator" not in js
+    assert "function notify(" in js and "silent: true" in js
+    assert 'id="toasts"' in (STATIC / "index.html").read_text()

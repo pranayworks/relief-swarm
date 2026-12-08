@@ -58,7 +58,7 @@
     </dl>
     <div class="top-actions">
       <a id="btn-download" class="btn btn-primary" href="/api/report?format=csv" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#download"/></svg><span>Download report</span></a>
-      <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Enable siren</span></button>
+      <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Notifications</span></button>
       <button type="button" id="btn-sitrep" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>Situation report</span></button>
       <button type="button" id="btn-alert" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Public alert</span></button>
       <button type="button" id="btn-comms" class="btn btn-ghost" aria-expanded="true" aria-controls="comms"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#radio"/></svg><span>Comms</span></button>
@@ -422,5 +422,6 @@
   </div>
   </div>
   </div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
 </body>
 </html>

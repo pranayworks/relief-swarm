@@ -783,7 +783,7 @@ function renderComms(s) {
     const fresh = s.messages.slice(s.messages.findIndex((m) => m.id === comms.lastId) + 1);
     const fromTeams = fresh.filter((m) => m.from !== "Control");
     if (fromTeams.length && document.hidden) comms.unread += fromTeams.length;
-    if (fresh.some((m) => m.kind === "alert" && m.from !== "Control") && alarm.enabled) playSiren();
+    for (const m of fresh.filter((x) => x.kind === "alert" && x.from !== "Control")) notify(`${m.from} needs attention`, m.text);
   }
   comms.lastId = newest;
   $("comms-unread").hidden = comms.unread === 0;
@@ -876,40 +876,33 @@ function renderNeeds(needs, deliveries) {
   ])) : [el("li", { className: "muted", text: "No deliveries reported yet." })]));
 }
 
-// ------------------------------------------------------------------ emergencies: siren, banner, notifications
-const alarm = { ctx: null, enabled: false, seen: new Set(), timer: null, active: null };
+// ------------------------------------------------------------------ emergencies: banner and silent notifications
+const alarm = { enabled: false, seen: new Set(), active: null };
 
-function playSiren() {
-  if (!alarm.ctx) return;
-  const ctx = alarm.ctx;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = "sawtooth";
-  const t0 = ctx.currentTime;
-  for (let i = 0; i < 3; i += 1) { // wailing siren: three up-and-down sweeps
-    osc.frequency.setValueAtTime(620, t0 + i * 1.2);
-    osc.frequency.linearRampToValueAtTime(1250, t0 + i * 1.2 + 0.6);
-    osc.frequency.linearRampToValueAtTime(620, t0 + i * 1.2 + 1.2);
+// Quiet on-screen notification (no sound). Stays 10 s, or until closed.
+function notify(title, body, kind = "alert") {
+  const box = el("div", { className: `toast toast-${kind}`, role: kind === "alert" ? "alert" : "status" }, [
+    icon(kind === "alert" ? "alert" : "bell", "ic"),
+    el("div", { className: "toast-text" }, [el("strong", { text: title }), el("span", { text: body })]),
+  ]);
+  const close = el("button", { type: "button", className: "toast-close", "aria-label": "Dismiss notification", text: "×" });
+  close.addEventListener("click", () => box.remove());
+  box.append(close);
+  $("toasts").append(box);
+  while ($("toasts").children.length > 4) $("toasts").firstElementChild.remove();
+  setTimeout(() => box.remove(), 10000);
+  if (alarm.enabled && document.hidden && "Notification" in window && Notification.permission === "granted") {
+    new Notification(title, { body, silent: true });  // system notification when the tab is in the background
   }
-  gain.gain.setValueAtTime(0.0001, t0);
-  gain.gain.exponentialRampToValueAtTime(0.18, t0 + 0.05);
-  gain.gain.setValueAtTime(0.18, t0 + 3.5);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.6);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(t0);
-  osc.stop(t0 + 3.7);
 }
 
 function enableAlerts() {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (Ctx && !alarm.ctx) alarm.ctx = new Ctx();
-  alarm.ctx?.resume();
-  alarm.enabled = true;
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  alarm.enabled = !alarm.enabled;
+  if (alarm.enabled && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
   const button = $("btn-enable-alerts");
-  button.setAttribute("aria-pressed", "true");
-  button.querySelector("span").textContent = "Siren on";
-  playSiren(); // short test so the operator knows the sound works
+  button.setAttribute("aria-pressed", String(alarm.enabled));
+  button.querySelector("span").textContent = alarm.enabled ? "Notifications on" : "Notifications";
+  notify("Notifications", alarm.enabled ? "You'll also get desktop notifications when this tab is in the background." : "Desktop notifications off. On-screen notices still show.", "info");
 }
 
 function handleEmergencies(emergencies) {
@@ -918,15 +911,12 @@ function handleEmergencies(emergencies) {
     if (alarm.seen.has(e.id)) continue;
     alarm.seen.add(e.id);
     if (!state.initialised || e.acknowledged) continue; // don't replay history on page load
-    if (alarm.enabled && "Notification" in window && Notification.permission === "granted") {
-      new Notification(`EMERGENCY: ${e.zone_name}`, { body: e.message, tag: e.id, requireInteraction: true });
-    }
-    navigator.vibrate?.([400, 200, 400]);
+    notify(`Emergency · ${e.zone_name}`, e.message);
   }
   const banner = $("emergency-banner");
   if (!open.length) {
     banner.hidden = true;
-    clearInterval(alarm.timer); alarm.timer = null; alarm.active = null;
+    alarm.active = null;
     return;
   }
   const top = open[0];
@@ -939,7 +929,6 @@ function handleEmergencies(emergencies) {
   if (top.photo) photoLink.href = top.photo;
   $("emg-more").textContent = open.length > 1 ? `+${open.length - 1} more open: ${open.slice(1, 5).map((e) => e.zone_name).join(", ")}` : "";
   $("btn-mobilize").textContent = top.mobilized ? "Teams mobilised · send more" : `Mobilise all teams to ${top.zone_name}`;
-  if (alarm.enabled && !alarm.timer) { playSiren(); alarm.timer = setInterval(playSiren, 6000); }
 }
 
 // ------------------------------------------------------------------ shelters & restock
@@ -1234,7 +1223,7 @@ function bindForms() {
       const res = await api("/api/sos", {
         zone: $("sos-zone").value, people: Number.parseInt($("sos-people").value, 10) || 0, message: $("sos-msg").value.trim(),
       });
-      setStatus(res.duplicate ? "An SOS for this area is already open." : `SOS ${res.id} raised: siren and phone alert sent.`, res.duplicate ? "" : "success");
+      setStatus(res.duplicate ? "An SOS for this area is already open." : `SOS ${res.id} raised: control room notified.`, res.duplicate ? "" : "success");
       sosForm.reset();
       poll();
     } catch (err) { setStatus(err.message, "error"); }

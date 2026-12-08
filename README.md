@@ -33,7 +33,7 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 | 🌍 **Works in any city** | Type any city (Bengaluru, Chennai, Mumbai, Delhi…). Its real neighbourhoods are loaded from **OpenStreetMap**, flood risk is computed from **real ground elevation** (low-lying areas = higher risk), and roads follow real streets. Hyderabad ships as a hand-curated network. |
 | 🌤️ **Live weather bar** | Temperature, feels-like, humidity, wind with direction, rain, cloud cover, city-wide range and a 6-hour outlook with rain chances, refreshed every 5 minutes. Each area's weather appears in its map popup. |
 | 🗺️ **Real map with real roads** | A live street map of Hyderabad (OpenStreetMap / CARTO). Roads follow real road shapes and driving distances from the **Google Maps Routes API** (with a key) or OSRM. Every vehicle moves along the real road with an **arrow showing its direction**, and its planned route is drawn on the map. |
-| 🚨 **Emergency siren and one-click mobilisation** | When an area floods or someone raises an **SOS**, the control room sounds a **siren**, flashes a red banner and shows a desktop notification. **"Mobilise all teams"** sends every available team at once, pulling vehicles off routine jobs that have no cargo on board. |
+| 🚨 **Emergency alerts and one-click mobilisation** | When an area floods or someone raises an **SOS**, the control room shows a red banner and a quiet on-screen notification (no sound), plus an optional desktop notification. **"Mobilise all teams"** sends every available team at once, pulling vehicles off routine jobs that have no cargo on board. |
 | 📲 **Real-time phone alerts** | Emergencies, mobilisations and flood forecasts are pushed to your phone through the free **ntfy** app, even with the laptop closed. A background heartbeat keeps the swarm watching the weather with nobody on the page. |
 | 📋 **Needs list to ground teams** | Paste a list ("Koti – 200 tablets and 100 food", or CSV `area,item,quantity`, any language). Each line becomes an order, is assigned to a team, and appears on that team's phone. |
 | ✅ **Ground-team delivery reports** | Teams submit what they actually handed over, with a note. Any shortfall is re-sent automatically. |
@@ -233,7 +233,7 @@ Create a [Twilio](https://www.twilio.com) account and set `TWILIO_ACCOUNT_SID`, 
 | POST | `/api/vehicles/{id}/arrive` | Confirm pickup, or submit a delivery report `{items, note, photo, signature, code}` |
 | POST | `/api/hazards` · `/api/roads` | Field reports: flooding at an area, road closed or reopened |
 | POST | `/api/orders/bulk` | Paste a needs list (free text or CSV, one per line) `{text}` |
-| POST | `/api/sos` | Raise an SOS `{zone, people, message}`: siren + phone push |
+| POST | `/api/sos` | Raise an SOS `{zone, people, message, needs}`: notification + phone push |
 | POST | `/api/emergencies/{id}/mobilize` · `/ack` | Send every available team · acknowledge |
 | GET | `/api/geometry` | Real road shapes for the map |
 | POST | `/api/subscribers` · `/api/subscribers/remove` | Citizen SMS sign-up / opt-out `{phone, zone, language}` |

@@ -559,7 +559,7 @@ def create_app(
 
     @app.post("/api/sos", status_code=201)
     async def sos(body: SosIn, request: Request) -> dict[str, Any]:
-        """Anyone can raise an SOS (area or GPS, optional photo): siren in the control room + phone push."""
+        """Anyone can raise an SOS (area or GPS, optional photo): control-room notification + phone push."""
         swarm = swarm_of(request)
         photo_id = store_image(body.photo)
         async with swarm.lock:

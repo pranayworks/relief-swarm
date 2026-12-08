@@ -105,7 +105,7 @@ class World:
         del self.outbox[:-50]  # never let an unreachable push service grow memory
 
     def raise_emergency(self, zone: str, kind: str, message: str) -> Emergency | None:
-        """Open an emergency (siren + phone push) unless one is already active for this zone and kind."""
+        """Open an emergency (notification + phone push) unless one is already active for this zone and kind."""
         for existing in self.emergencies:
             if existing.zone == zone and existing.kind == kind and not existing.acknowledged:
                 return None
