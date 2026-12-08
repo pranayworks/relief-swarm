@@ -41,6 +41,7 @@ async function loadVehicles() {
   const remembered = new URLSearchParams(window.location.search).get("vehicle");
   if (remembered && state.vehicles.some((v) => v.id === remembered)) $("vehicle").value = remembered;
   refreshTask();
+  refreshMessages();
 }
 
 let renderedKey = "";
@@ -163,10 +164,79 @@ async function confirmArrival() {
   } catch (err) { status(err.message, "error"); }
 }
 
+// ------------------------------------------------------------------ messages with control
+let lastMessageId = null;
+
+async function refreshMessages() {
+  if (!vehicleId()) return;
+  try {
+    const messages = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/messages`);
+    const newest = messages.at(-1)?.id;
+    if (newest === lastMessageId) return;
+    const since = messages.findIndex((m) => m.id === lastMessageId);
+    const incoming = lastMessageId && messages.slice(since + 1).some((m) => m.from === "Control");
+    lastMessageId = newest;
+    const feed = $("driver-feed");
+    feed.replaceChildren(...messages.map((m) => {
+      const mine = m.from !== "Control";
+      const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const parts = [
+        el("div", { className: "meta" }, [
+          el("span", { className: "who", text: mine ? "You" : m.to === "all" ? "📢 Control → all" : "🎧 Control" }),
+          el("span", { text: time }),
+        ]),
+        el("span", { text: m.text }),
+      ];
+      if (m.translation) parts.push(el("span", { className: "tr", text: `🌐 ${m.translation}` }));
+      return el("li", { className: `msg kind-${m.kind}${mine ? " from-control" : ""}` }, parts);
+    }));
+    feed.scrollTop = feed.scrollHeight;
+    if (incoming) { navigator.vibrate?.([200, 100, 200]); refreshTask(); }
+  } catch { /* retry on next poll */ }
+}
+
+async function sendDriverMessage(body) {
+  try {
+    await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/messages`, body);
+    status(body.quick === "need_help" ? "Help request sent: control has been alerted." :
+      body.quick === "road_blocked" ? "Road reported blocked: everyone is being rerouted." : "Message sent.", "success");
+    refreshMessages();
+    refreshTask();
+  } catch (err) { status(err.message, "error"); }
+}
+
+function initDriverVoice() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  const button = $("driver-voice");
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const rec = new Recognition();
+    rec.lang = navigator.language || "en-IN";
+    rec.onresult = (e) => { $("driver-text").value = e.results[0][0].transcript; };
+    rec.start();
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("#quick .chip-btn").forEach((chip) => chip.addEventListener("click", () => {
+    const quick = chip.dataset.quick;
+    if (quick === "need_help" && !window.confirm("Send a HELP alert to the control room?")) return;
+    sendDriverMessage({ quick, text: $("driver-text").value.trim() });
+    $("driver-text").value = "";
+  }));
+  $("driver-msg").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("driver-text").value.trim();
+    if (!text) return;
+    sendDriverMessage({ text });
+    $("driver-text").value = "";
+  });
+  initDriverVoice();
+  setInterval(() => { if (!document.hidden) refreshMessages(); }, 3000);
   $("setup-form").addEventListener("submit", toggleSharing);
   $("btn-arrive").addEventListener("click", confirmArrival);
-  $("vehicle").addEventListener("change", () => { renderedKey = ""; refreshTask(); });
+  $("vehicle").addEventListener("change", () => { renderedKey = ""; lastMessageId = null; refreshTask(); refreshMessages(); });
   loadVehicles().catch((err) => status(err.message, "error"));
   setInterval(() => { if (!document.hidden) refreshTask(); }, TASK_POLL_MS);
 });

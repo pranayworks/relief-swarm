@@ -42,6 +42,25 @@
       <div id="job" aria-live="polite"><p class="muted">Choose your vehicle to see your assignment.</p></div>
     </section>
 
+    <section class="panel" aria-labelledby="chat-title">
+      <h2 id="chat-title">Messages with control</h2>
+      <div class="quick driver-quick" id="quick" aria-label="One-tap replies">
+        <button type="button" class="chip-btn" data-quick="got_it">Got it 👍</button>
+        <button type="button" class="chip-btn" data-quick="on_the_way">On the way 🚚</button>
+        <button type="button" class="chip-btn" data-quick="reached">Reached ✅</button>
+        <button type="button" class="chip-btn" data-quick="delayed">Delayed ⏱️</button>
+        <button type="button" class="chip-btn chip-warn" data-quick="road_blocked">Road blocked ⛔</button>
+        <button type="button" class="chip-btn chip-danger" data-quick="need_help">Need help 🆘</button>
+      </div>
+      <ol id="driver-feed" class="feed driver-feed" aria-live="polite" aria-label="Messages, newest at the bottom"></ol>
+      <form id="driver-msg" class="composer-row" novalidate>
+        <label for="driver-text" class="visually-hidden">Message to control</label>
+        <input id="driver-text" type="text" maxlength="280" placeholder="Type or speak (any language)…">
+        <button type="button" id="driver-voice" class="btn btn-icon" aria-label="Speak message" hidden>🎤</button>
+        <button type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+
     <p class="muted small">Emergency? Dial 112. Your location is only sent while sharing is on, and only to this control room.</p>
   </main>
 </body>

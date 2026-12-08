@@ -74,33 +74,82 @@ function setStatus(message, kind = "") {
   node.className = `form-status ${kind}`;
 }
 
-// ------------------------------------------------------------------ real map (Leaflet)
-const CITY_CENTRE = [17.405, 78.46];
-const TILE_URL = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// ------------------------------------------------------------------ 3D map (MapLibre GL + OpenFreeMap)
+const STYLE_BASE = "https://tiles.openfreemap.org/styles/";
+const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#0a141f" } }] };
 const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
+const REDUCED_MOTION = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const geo = { shapes: {}, version: -1, provider: "straight" };
-const mapState = { map: null, roads: new Map(), zones: new Map(), suppliers: [], storm: null, routes: null, vehicles: new Map(), lastGps: new Map() };
-
-function clearMap() {
-  mapState.roads.forEach((line) => line.remove());
-  mapState.zones.forEach((entry) => { entry.circle.remove(); entry.ring.remove(); });
-  mapState.suppliers.forEach((marker) => marker.remove());
-  mapState.vehicles.forEach((entry) => entry.marker.remove());
-  mapState.storm?.remove();
-  mapState.routes?.clearLayers();
-  mapState.roads.clear(); mapState.zones.clear(); mapState.vehicles.clear(); mapState.lastGps.clear();
-  mapState.suppliers = []; mapState.storm = null;
-  state.zones.clear();
-  geo.version = -1; geo.shapes = {};
-}
+const mapState = { map: null, ready: false, offline: false, pitched: true, vehicles: new Map(), lastGps: new Map(), last: null, fitted: false };
+const EMPTY = { type: "FeatureCollection", features: [] };
 
 function initMap() {
-  if (!window.L) { $("map").textContent = "Map library failed to load; see the tables below."; return; }
-  const map = L.map("map", { zoomControl: true, zoomSnap: 0.25 }).setView(CITY_CENTRE, 12);
-  L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, subdomains: "abcd", maxZoom: 19 }).addTo(map);
+  if (!window.maplibregl) { $("map").textContent = "Map library failed to load; see the tables below."; return; }
+  maplibregl.setWorkerUrl("/static/vendor/maplibre/maplibre-gl-csp-worker.js");
+  const map = new maplibregl.Map({
+    container: "map", style: `${STYLE_BASE}liberty`, center: [78.46, 17.405], zoom: 11.2,
+    pitch: 55, bearing: -12, attributionControl: { compact: true }, maxPitch: 75,
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+  map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
   mapState.map = map;
-  mapState.routes = L.layerGroup().addTo(map);
+  map.on("style.load", () => { addOverlay(); mapState.ready = true; if (mapState.last) drawAll(mapState.last); });
+  map.on("rotate", () => mapState.vehicles.forEach((entry) => rotateArrow(entry)));
+  map.on("error", (event) => {
+    // Tiles unreachable (offline / blocked): fall back to a plain background so the swarm stays visible.
+    if (!mapState.offline && !map.isStyleLoaded() && String(event?.error?.message || "").match(/fetch|Failed|NetworkError|style/i)) {
+      mapState.offline = true;
+      map.setStyle(OFFLINE_STYLE);
+    }
+  });
+  setTimeout(() => { if (!mapState.ready && !mapState.offline) { mapState.offline = true; map.setStyle(OFFLINE_STYLE); } }, 8000);
+  for (const layer of ["zones-circle", "zones-flood"]) {
+    map.on("click", layer, (e) => {
+      const zone = state.zones.get(e.features[0].properties.id);
+      if (zone) new maplibregl.Popup({ maxWidth: "280px" }).setLngLat(e.lngLat).setDOMContent(zonePopup(zone)).addTo(map);
+    });
+    map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
+  }
+}
+
+function addOverlay() {
+  const map = mapState.map;
+  for (const id of ["storm", "roads", "routes", "zones", "zone-cols", "suppliers"]) {
+    if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY });
+  }
+  const add = (layer) => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
+  add({ id: "storm-fill", type: "fill", source: "storm", paint: { "fill-color": "#4ea8ff", "fill-opacity": 0.12 } });
+  add({ id: "storm-line", type: "line", source: "storm", paint: { "line-color": "#4ea8ff", "line-width": 1.5, "line-dasharray": [2, 2] } });
+  const roadLayer = (status, color, width, dash) => add({
+    id: `roads-${status}`, type: "line", source: "roads", filter: ["==", ["get", "status"], status],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": width, "line-opacity": 0.9, ...(dash ? { "line-dasharray": dash } : {}) },
+  });
+  roadLayer("open", "#64748b", 3, null);
+  roadLayer("risky", "#f5b83d", 4, [2, 1.5]);
+  roadLayer("flooded", "#4ea8ff", 5, [0.5, 1.5]);
+  roadLayer("blocked", "#ff5d5d", 4, [2, 1]);
+  add({ id: "routes", type: "line", source: "routes", layout: { "line-cap": "round" },
+    paint: { "line-color": ["get", "color"], "line-width": 4, "line-dasharray": [1, 1.2], "line-opacity": 0.95 } });
+  // 3D water columns: height and colour show each area's flood level.
+  add({ id: "zones-flood", type: "fill-extrusion", source: "zone-cols", paint: {
+    "fill-extrusion-color": ["interpolate", ["linear"], ["get", "hazard"], 0, "#7dd3fc", 0.5, "#3b82f6", 0.8, "#1d4ed8", 1, "#312e81"],
+    "fill-extrusion-height": ["*", ["get", "hazard"], 900], "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.75 } });
+  add({ id: "zones-circle", type: "circle", source: "zones", paint: {
+    "circle-radius": ["+", 7, ["*", ["get", "hazard"], 10]], "circle-color": "#4ea8ff", "circle-opacity": 0.35,
+    "circle-stroke-width": ["case", ["get", "shelter"], 2.5, 1], "circle-stroke-color": ["case", ["get", "shelter"], "#f97316", "#4ea8ff"],
+    "circle-pitch-alignment": "map" } });
+  add({ id: "zones-forecast", type: "circle", source: "zones", filter: ["==", ["get", "forecast"], true], paint: {
+    "circle-radius": ["+", 16, ["*", ["get", "hazard"], 10]], "circle-color": "rgba(0,0,0,0)",
+    "circle-stroke-width": 2.5, "circle-stroke-color": "#f5b83d", "circle-pitch-alignment": "map" } });
+  add({ id: "suppliers", type: "circle", source: "suppliers", paint: {
+    "circle-radius": 7, "circle-color": "#123", "circle-stroke-color": "#4ade80", "circle-stroke-width": 3 } });
+  if (!mapState.offline) {
+    add({ id: "zone-labels", type: "symbol", source: "zones", layout: {
+      "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-offset": [0, 1.5], "text-anchor": "top" },
+      paint: { "text-color": "#0b1016", "text-halo-color": "#ffffff", "text-halo-width": 2 } });
+  }
 }
 
 async function ensureGeometry(version) {
@@ -108,12 +157,13 @@ async function ensureGeometry(version) {
   try {
     const data = await api("/api/geometry");
     geo.shapes = data.shapes; geo.version = data.version; geo.provider = data.provider;
-    mapState.roads.forEach((line) => line.remove());
-    mapState.roads.clear();
-    const label = { google: "Google Maps Routes API", osrm: "OpenStreetMap (OSRM)", straight: "straight lines (offline)" };
-    $("road-source").textContent = `Road shapes and distances: ${label[geo.provider] || geo.provider}.`;
+    const label = { google: "Google Maps Routes API", osrm: "OpenStreetMap (OSRM)", straight: "straight lines (loading real roads…)" };
+    $("road-source").textContent = `Road shapes and distances: ${label[geo.provider] || geo.provider}. Drag with right mouse / Ctrl to tilt and rotate.`;
   } catch { /* keep previous geometry */ }
 }
+
+// Shapes are stored as [lat, lon]; MapLibre wants [lon, lat].
+const ll = ([lat, lon]) => [lon, lat];
 
 function shapeFor(a, b) {
   const forward = geo.shapes[`${a}|${b}`];
@@ -132,8 +182,7 @@ function distKm([lat1, lon1], [lat2, lon2]) {
 
 function bearing([lat1, lon1], [lat2, lon2]) {
   const dx = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180);
-  const dy = lat2 - lat1;
-  return (Math.atan2(dx, dy) * 180) / Math.PI; // 0 = north, 90 = east
+  return (Math.atan2(dx, lat2 - lat1) * 180) / Math.PI; // 0 = north, 90 = east
 }
 
 // Point a fraction t along a polyline, plus the heading and the remaining part of the line.
@@ -154,71 +203,38 @@ function along(shape, t) {
   return { point: shape[0], heading: 0, rest: shape };
 }
 
-function drawRoads(roads) {
-  for (const road of roads) {
-    const key = `${road.a}|${road.b}`;
-    const style = ROAD_STYLE[road.status] || ROAD_STYLE.open;
-    const opts = { color: style.stroke, weight: style.width, dashArray: style.dash || null, opacity: 0.85 };
-    let line = mapState.roads.get(key);
-    if (!line) {
-      line = L.polyline(shapeFor(road.a, road.b), opts).addTo(mapState.map);
-      line.bindTooltip(`${zoneName(road.a)} ↔ ${zoneName(road.b)} · ${road.km} km · ${road.status}`);
-      mapState.roads.set(key, line);
-    } else {
-      line.setStyle(opts);
-      line.setTooltipContent(`${zoneName(road.a)} ↔ ${zoneName(road.b)} · ${road.km} km · ${road.status}`);
-    }
+function circlePolygon([lat, lon], radiusKm, steps = 24) {
+  const ring = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const a = (i / steps) * 2 * Math.PI;
+    ring.push([lon + (radiusKm / (111.32 * Math.cos((lat * Math.PI) / 180))) * Math.cos(a), lat + (radiusKm / 110.57) * Math.sin(a)]);
   }
+  return { type: "Polygon", coordinates: [ring] };
 }
 
-function supplierIcon() {
-  return L.divIcon({ className: "", html: el("div", { className: "sup-icon" }), iconSize: [14, 14] });
+const feature = (geometry, properties = {}) => ({ type: "Feature", geometry, properties });
+const setData = (id, features) => mapState.map.getSource(id)?.setData({ type: "FeatureCollection", features });
+
+function drawAll(s) {
+  const map = mapState.map;
+  if (!map || !mapState.ready || !map.getSource("zones")) return;
+  setData("storm", s.storm ? [feature(circlePolygon([s.storm.lat, s.storm.lon], 9))] : []);
+  setData("roads", s.roads.map((r) => feature({ type: "LineString", coordinates: shapeFor(r.a, r.b).map(ll) }, { status: r.status })));
+  setData("zones", s.zones.map((z) => feature({ type: "Point", coordinates: [z.lon, z.lat] },
+    { id: z.id, name: z.name, hazard: z.hazard, shelter: z.shelter, forecast: z.predicted_hazard >= 0.8 && z.hazard < 0.8 })));
+  setData("zone-cols", s.zones.filter((z) => z.hazard > 0.02).map((z) => feature(circlePolygon([z.lat, z.lon], 0.35), { id: z.id, hazard: z.hazard })));
+  const supplierZones = new Set(s.suppliers.map((sup) => sup.zone));
+  setData("suppliers", s.zones.filter((z) => supplierZones.has(z.id)).map((z) => feature({ type: "Point", coordinates: [z.lon, z.lat] })));
+  drawVehicles(s.vehicles);
+  if (!mapState.fitted) fitCity(s.zones);
 }
 
-function drawZones(zones, suppliers) {
-  const supplierZones = new Map(suppliers.map((s) => [s.zone, s.name]));
-  for (const zone of zones) {
-    const latlng = [zone.lat, zone.lon];
-    let entry = mapState.zones.get(zone.id);
-    if (!entry) {
-      const circle = L.circle(latlng, { radius: 400 }).addTo(mapState.map);
-      circle.bindTooltip(zone.name, { permanent: true, direction: "right", className: "zone-tip", offset: [8, 0] });
-      circle.bindPopup("");
-      const ring = L.circle(latlng, { radius: 1200, color: "#f5b83d", weight: 2, dashArray: "6 5", fill: false });
-      entry = { circle, ring };
-      if (supplierZones.has(zone.id)) {
-        mapState.suppliers.push(
-          L.marker(latlng, { icon: supplierIcon(), keyboard: false, title: supplierZones.get(zone.id) }).addTo(mapState.map),
-        );
-      }
-      mapState.zones.set(zone.id, entry);
-    }
-    entry.circle.setPopupContent(zonePopup(zone));
-    entry.circle.setRadius(350 + zone.hazard * 900);
-    entry.circle.setStyle({
-      color: zone.shelter ? "#f97316" : "#4ea8ff", weight: zone.shelter ? 2.5 : 1,
-      fillColor: "#4ea8ff", fillOpacity: 0.12 + zone.hazard * 0.55,
-    });
-    const forecast = zone.predicted_hazard >= 0.8 && zone.hazard < 0.8;
-    if (forecast && !mapState.map.hasLayer(entry.ring)) entry.ring.addTo(mapState.map);
-    if (!forecast && mapState.map.hasLayer(entry.ring)) entry.ring.remove();
-  }
-}
-
-function drawStorm(storm) {
-  if (!storm) { mapState.storm?.remove(); mapState.storm = null; return; }
-  const latlng = [storm.lat, storm.lon];
-  if (!mapState.storm) {
-    mapState.storm = L.circle(latlng, { radius: 9000, color: "#4ea8ff", weight: 1, fillColor: "#4ea8ff", fillOpacity: 0.1, interactive: false }).addTo(mapState.map);
-  } else {
-    mapState.storm.setLatLng(latlng);
-  }
-}
-
-function vehicleIcon(v) {
-  const arrow = el("span", { className: "arrow", text: "➤" });
-  const box = el("div", { className: `veh-icon veh-${v.kind}` }, [arrow, el("b", { text: v.id })]);
-  return { icon: L.divIcon({ className: "veh-marker", html: box, iconSize: [70, 24], iconAnchor: [12, 12] }), box, arrow };
+function fitCity(zones = [...state.zones.values()]) {
+  if (!zones.length) return;
+  const bounds = new maplibregl.LngLatBounds();
+  zones.forEach((z) => bounds.extend([z.lon, z.lat]));
+  mapState.map.fitBounds(bounds, { padding: 50, pitch: mapState.pitched ? 55 : 0, bearing: mapState.pitched ? -12 : 0, duration: 800 });
+  mapState.fitted = true;
 }
 
 function vehiclePlacement(v) {
@@ -235,39 +251,84 @@ function vehiclePlacement(v) {
   return along(shapeFor(v.zone, v.next), road ? v.progress_km / road.km : 0);
 }
 
+function rotateArrow(entry) {
+  if (entry.heading === null) { entry.arrow.style.visibility = "hidden"; return; }
+  entry.arrow.style.visibility = "visible";
+  entry.arrow.style.transform = `rotate(${entry.heading - mapState.map.getBearing() - 90}deg)`;
+}
+
+function animateMarker(entry, to) {
+  const from = entry.marker.getLngLat();
+  if (REDUCED_MOTION || !from) { entry.marker.setLngLat(to); return; }
+  const start = performance.now();
+  const duration = 1800;
+  cancelAnimationFrame(entry.frame);
+  const stepFrame = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    entry.marker.setLngLat([from.lng + (to[0] - from.lng) * t, from.lat + (to[1] - from.lat) * t]);
+    if (t < 1) entry.frame = requestAnimationFrame(stepFrame);
+  };
+  entry.frame = requestAnimationFrame(stepFrame);
+}
+
 function drawVehicles(vehicles) {
-  mapState.routes.clearLayers();
+  const routes = [];
   const seen = new Set();
   for (const v of vehicles) {
     seen.add(v.id);
     const place = vehiclePlacement(v);
+    const lngLat = ll(place.point);
     let entry = mapState.vehicles.get(v.id);
     if (!entry) {
-      const { icon, box, arrow } = vehicleIcon(v);
-      const marker = L.marker(place.point, { icon, keyboard: false, zIndexOffset: 1000 }).addTo(mapState.map);
-      entry = { marker, box, arrow };
+      const arrow = el("span", { className: "arrow", text: "➤" });
+      const box = el("div", { className: `veh-icon veh-${v.kind}`, role: "button", tabindex: "0" }, [arrow, el("b", { text: v.id })]);
+      box.addEventListener("click", () => selectVehicle(v.id));
+      box.addEventListener("keydown", (e) => { if (e.key === "Enter") selectVehicle(v.id); });
+      const marker = new maplibregl.Marker({ element: box, anchor: "left", offset: [-12, 0] }).setLngLat(lngLat).addTo(mapState.map);
+      entry = { marker, box, arrow, heading: null, frame: 0 };
       mapState.vehicles.set(v.id, entry);
     } else {
-      entry.marker.setLatLng(place.point);
+      animateMarker(entry, lngLat);
     }
+    entry.heading = place.heading;
+    rotateArrow(entry);
     entry.box.classList.toggle("veh-idle", v.phase === "idle");
     entry.box.classList.toggle("veh-gps", Boolean(v.gps));
-    entry.arrow.style.visibility = place.heading === null ? "hidden" : "visible";
-    if (place.heading !== null) entry.arrow.style.transform = `rotate(${place.heading - 90}deg)`;
     const task = v.target ? `${PHASE_TEXT[v.phase]}: ${zoneName(v.target)}` : "Idle";
-    entry.marker.bindTooltip(`${v.id} (${v.kind}) · ${task} · ${fmtItems(v.load)}${v.gps ? " · live GPS" : ""}`);
-    // Planned route: rest of the current road, then each remaining road to the target.
+    entry.box.title = `${v.id} (${v.kind}) · ${task} · ${fmtItems(v.load)}${v.gps ? " · live GPS" : ""}. Click to message.`;
     if (v.phase !== "idle" && (v.next || v.path.length || v.gps)) {
       const line = [...place.rest];
       for (let i = 0; i < v.path.length - 1; i += 1) line.push(...shapeFor(v.path[i], v.path[i + 1]).slice(1));
-      if (line.length > 1) {
-        L.polyline(line, { color: ROUTE_COLOUR[v.kind], weight: 3, dashArray: "4 6", opacity: 0.9, interactive: false }).addTo(mapState.routes);
-      }
+      if (line.length > 1) routes.push(feature({ type: "LineString", coordinates: line.map(ll) }, { color: ROUTE_COLOUR[v.kind] }));
     }
   }
+  setData("routes", routes);
   for (const [id, entry] of mapState.vehicles) {
     if (!seen.has(id)) { entry.marker.remove(); mapState.vehicles.delete(id); }
   }
+}
+
+function clearMap() {
+  mapState.vehicles.forEach((entry) => entry.marker.remove());
+  mapState.vehicles.clear();
+  mapState.lastGps.clear();
+  mapState.fitted = false;
+  geo.version = -1; geo.shapes = {};
+  state.zones.clear();
+  for (const id of ["storm", "roads", "routes", "zones", "zone-cols", "suppliers"]) setData(id, []);
+}
+
+function setMapStyle(name) {
+  mapState.ready = false;
+  mapState.offline = false;
+  mapState.map.setStyle(`${STYLE_BASE}${name}`);
+}
+
+function togglePitch() {
+  mapState.pitched = !mapState.pitched;
+  $("btn-3d").setAttribute("aria-pressed", String(mapState.pitched));
+  $("btn-3d").textContent = mapState.pitched ? "3D" : "2D";
+  mapState.map.easeTo({ pitch: mapState.pitched ? 55 : 0, bearing: mapState.pitched ? -12 : 0, duration: 700 });
 }
 
 // ------------------------------------------------------------------ tables
@@ -383,24 +444,17 @@ async function render(s) {
   await ensureGeometry(s.roads_version);
   s.zones.forEach((z) => state.zones.set(z.id, z));
   state.roads = s.roads;
-  if (!state.initialised) {
-    initSelects(s);
-    mapState.map?.invalidateSize();
-    mapState.map?.fitBounds(s.zones.map((z) => [z.lat, z.lon]), { padding: [30, 30] });
-  }
+  if (!state.initialised) initSelects(s);
   state.lookahead = s.lookahead_minutes;
   renderCity(s.city);
   renderMode(s.mode);
   renderMetrics(s);
   renderWeather(s.weather_now, s.live_weather);
-  if (mapState.map) {
-    drawStorm(s.storm);
-    drawRoads(s.roads);
-    drawZones(s.zones, s.suppliers);
-    drawVehicles(s.vehicles);
-  }
+  mapState.last = s;
+  drawAll(s);
   renderTables(s);
   renderNeeds(s.needs, s.deliveries);
+  renderComms(s);
   renderEvents(s.events);
   handleEmergencies(s.emergencies);
   if (s.sitrep && !$("sitrep").dataset.tick) showSitrep(s.sitrep);
@@ -417,29 +471,40 @@ function showSitrep(report) {
 }
 
 // ------------------------------------------------------------------ city picker
+const OTHER_CITY = "__other";
+
 function renderCity(city) {
+  $("wx-city").textContent = city.region ? `${city.name}, ${city.region}` : city.name;
   if (state.city === city.key) return;
   const switched = state.city !== undefined;
   state.city = city.key;
   $("city-tagline").textContent = city.name;
   document.title = `ReliefSwarm · ${city.name}`;
-  if (document.activeElement !== $("city-input")) $("city-input").value = city.name;
+  const select = $("city-select");
+  if (![...select.options].some((o) => o.value === city.name)) {
+    select.insertBefore(el("option", { value: city.name, text: city.name }), select.firstChild);
+  }
+  select.value = city.name;
+  $("city-other").hidden = true;
   if (switched) { clearMap(); state.initialised = false; }
 }
 
 async function loadCityPicks() {
   try {
     const data = await api("/api/cities");
-    $("city-list").replaceChildren(...data.quick_picks.map((name) => el("option", { value: name })));
-  } catch { /* picker still accepts free text */ }
+    const groups = Object.entries(data.groups).map(([stateName, names]) =>
+      el("optgroup", { label: stateName }, names.map((name) => el("option", { value: name, text: name }))));
+    $("city-select").replaceChildren(...groups, el("option", { value: OTHER_CITY, text: "Other city (type any place)…" }));
+    $("city-select").value = data.current;
+  } catch { /* the default option still works */ }
 }
 
-async function changeCity(name) {
+async function changeCity(name, country) {
   const overlay = $("map-loading");
   overlay.hidden = false;
-  overlay.textContent = `Loading ${name}: real areas from OpenStreetMap, ground elevation for flood risk, and real roads…`;
+  overlay.textContent = `Loading ${name}: real areas from OpenStreetMap, ground elevation for flood risk, live weather and real roads…`;
   try {
-    const res = await api("/api/city", { name });
+    const res = await api("/api/city", country ? { name, country } : { name });
     resetView();
     clearMap();
     state.initialised = false;
@@ -449,10 +514,90 @@ async function changeCity(name) {
     await poll();
   } catch (err) {
     setStatus(err.message, "error");
-    $("city-input").value = $("city-tagline").textContent;
+    $("city-select").value = $("city-tagline").textContent;
   } finally {
     overlay.hidden = true;
   }
+}
+
+// ------------------------------------------------------------------ team comms
+const comms = { selected: null, filter: "all", lastId: null, unread: 0, quick: {} };
+
+function selectVehicle(id) {
+  comms.selected = comms.selected === id ? null : id;
+  $("msg-to").value = comms.selected || "all";
+  $("filter-selected").textContent = comms.selected ? `Only ${comms.selected}` : "Selected";
+  document.querySelectorAll(".veh-chip").forEach((chip) => chip.setAttribute("aria-pressed", String(chip.dataset.id === comms.selected)));
+  if (comms.selected) $("msg-text").focus();
+  renderFeed(state.messages || []);
+}
+
+function renderFleetBoard(s) {
+  $("fleet-areas").replaceChildren(...s.fleet_board.map((row) => {
+    const parts = [["truck", "🚚"], ["van", "🚐"], ["boat", "🚤"]].filter(([k]) => row[k]).map(([k, icon]) => `${icon}${row[k]}`);
+    return el("li", { title: row.vehicles.join(", "), text: `${row.name}: ${parts.join(" ")}` });
+  }));
+  if (!$("msg-to").dataset.ready || $("msg-to").options.length !== s.vehicles.length + 1) {
+    const keep = $("msg-to").value;
+    $("msg-to").replaceChildren(el("option", { value: "all", text: "📢 All teams" }),
+      ...s.vehicles.map((v) => el("option", { value: v.id, text: `${v.id} (${v.kind})` })));
+    $("msg-to").value = keep || "all";
+    $("msg-to").dataset.ready = "1";
+  }
+  $("fleet-chips").replaceChildren(...s.vehicles.map((v) => {
+    const cut = v.target && !v.next && !v.path.length && v.zone !== v.target && !v.gps;
+    const heard = v.last_heard === null || v.last_heard === undefined ? "not heard yet" : `heard ${Math.max(0, s.tick - v.last_heard)}′ ago`;
+    const task = v.target ? `${PHASE_TEXT[v.phase]} → ${zoneName(v.target)}` : `Idle at ${zoneName(v.zone)}`;
+    const button = el("button", { type: "button", className: "veh-chip", "data-id": v.id, "aria-pressed": String(comms.selected === v.id) }, [
+      el("b", {}, [el("span", { className: `dot ${cut ? "cut" : v.phase}`, "aria-hidden": "true" }), document.createTextNode(`${v.id}${v.gps ? " 📍" : ""}`)]),
+      el("span", { className: "sub", text: task }),
+      el("span", { className: "sub", text: `${zoneName(v.zone)} · ${heard}` }),
+    ]);
+    button.addEventListener("click", () => selectVehicle(v.id));
+    return el("li", {}, [button]);
+  }));
+}
+
+function feedVisible(m) {
+  if (comms.filter === "teams") return m.from !== "Control";
+  if (comms.filter === "alerts") return m.kind === "alert";
+  if (comms.filter === "selected" && comms.selected) return m.from === comms.selected || m.to === comms.selected;
+  return true;
+}
+
+function renderFeed(messages) {
+  const feed = $("feed");
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  const items = messages.filter(feedVisible).map((m) => {
+    const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const to = m.to === "all" ? "everyone" : m.to;
+    const meta = el("div", { className: "meta" }, [
+      el("span", {}, [el("span", { className: "who", text: m.from === "Control" ? "🎧 Control" : `🚚 ${m.from}` }), document.createTextNode(` → ${to}`)]),
+      el("span", { text: `${time} · ${m.tick}′${m.from === "Control" && m.to !== "all" ? (m.seen ? " ✓✓" : " ✓") : ""}` }),
+    ]);
+    const body = [meta, el("span", { text: m.text })];
+    if (m.translation) body.push(el("span", { className: "tr", text: `🌐 ${m.translation}` }));
+    return el("li", { className: `msg kind-${m.kind}${m.from === "Control" ? " from-control" : ""}` }, body);
+  });
+  feed.replaceChildren(...(items.length ? items : [el("li", { className: "muted", text: "No messages yet." })]));
+  if (atBottom || !comms.lastId) feed.scrollTop = feed.scrollHeight;
+}
+
+function renderComms(s) {
+  state.messages = s.messages;
+  comms.quick = s.quick_replies;
+  renderFleetBoard(s);
+  const newest = s.messages.at(-1)?.id;
+  if (comms.lastId && newest !== comms.lastId) {
+    const fresh = s.messages.slice(s.messages.findIndex((m) => m.id === comms.lastId) + 1);
+    const fromTeams = fresh.filter((m) => m.from !== "Control");
+    if (fromTeams.length && document.hidden) comms.unread += fromTeams.length;
+    if (fresh.some((m) => m.kind === "alert" && m.from !== "Control") && alarm.enabled) playSiren();
+  }
+  comms.lastId = newest;
+  $("comms-unread").hidden = comms.unread === 0;
+  $("comms-unread").textContent = `${comms.unread} new`;
+  renderFeed(s.messages);
 }
 
 // ------------------------------------------------------------------ weather now (WMO weather codes)
@@ -638,6 +783,22 @@ function initVoice() {
   });
 }
 
+function initDictation(button, target, lang) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition || !button) return;
+  button.hidden = false;
+  let rec = null;
+  button.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    rec = new Recognition();
+    rec.lang = lang();
+    rec.onresult = (e) => { target.value = `${target.value} ${e.results[0][0].transcript}`.trim(); };
+    rec.onend = () => { rec = null; button.textContent = "🎤"; };
+    button.textContent = "■";
+    rec.start();
+  });
+}
+
 // ------------------------------------------------------------------ forms
 function withBusy(button, fn) {
   return async (event) => {
@@ -753,14 +914,51 @@ function bindForms() {
 
   $("btn-enable-alerts").addEventListener("click", enableAlerts);
 
+  $("city-select").addEventListener("change", () => {
+    const other = $("city-select").value === OTHER_CITY;
+    $("city-other").hidden = !other;
+    if (other) $("city-other").focus();
+  });
   const cityForm = $("city-form");
   cityForm.addEventListener("submit", withBusy(cityForm.querySelector("button"), async () => {
-    const name = $("city-input").value.trim();
-    if (name.length < 2) { $("city-input").focus(); return; }
+    const other = $("city-select").value === OTHER_CITY;
+    const name = (other ? $("city-other").value : $("city-select").value).trim();
+    if (name.length < 2) { $("city-other").focus(); return; }
     if (name.toLowerCase() === $("city-tagline").textContent.toLowerCase()) return;
     if (!window.confirm(`Move the operation to ${name}? Current orders and progress will be cleared.`)) return;
-    await changeCity(name);
+    await changeCity(name, other ? null : "IN");
   }));
+
+  $("btn-3d").addEventListener("click", togglePitch);
+  $("btn-fit").addEventListener("click", () => fitCity());
+  $("map-style").addEventListener("change", () => setMapStyle($("map-style").value));
+
+  // Team comms
+  const msgForm = $("msg-form");
+  const sendMessage = withBusy(msgForm.querySelector("button[type=submit]"), async () => {
+    const text = $("msg-text").value.trim();
+    if (!text) { $("msg-text").focus(); return; }
+    try {
+      await api("/api/messages", { to: $("msg-to").value, text });
+      $("msg-text").value = "";
+      $("feed").scrollTop = $("feed").scrollHeight;
+      poll();
+    } catch (err) { setStatus(err.message, "error"); }
+  });
+  msgForm.addEventListener("submit", sendMessage);
+  $("msg-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+  $("msg-to").addEventListener("change", () => selectVehicle($("msg-to").value === "all" ? null : $("msg-to").value));
+  document.querySelectorAll("#control-quick .chip-btn").forEach((chip) => chip.addEventListener("click", () => {
+    $("msg-text").value = chip.dataset.text;
+    $("msg-text").focus();
+  }));
+  document.querySelectorAll(".feed-filter .chip-btn").forEach((chip) => chip.addEventListener("click", () => {
+    comms.filter = chip.dataset.filter;
+    document.querySelectorAll(".feed-filter .chip-btn").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+    renderFeed(state.messages || []);
+  }));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { comms.unread = 0; } });
+  initDictation($("msg-voice"), $("msg-text"), () => $("voice-lang").value);
 
   const mobilizeBtn = $("btn-mobilize");
   mobilizeBtn.addEventListener("click", withBusy(mobilizeBtn, async () => {

@@ -23,7 +23,17 @@ from app.agents import CommanderAgent, DemandAgent, DispatchAgent, FleetAgent, R
 from app.cities import CityScenario, hyderabad
 from app.config import Settings
 from app.data import nearest_node
-from app.models import ITEM_TYPES, Emergency, Order, OrderIn, OrderStatus, Priority, VehiclePhase
+from app.models import (
+    ITEM_TYPES,
+    QUICK_REPLIES,
+    Emergency,
+    Message,
+    Order,
+    OrderIn,
+    OrderStatus,
+    Priority,
+    VehiclePhase,
+)
 from app.roads import RoadGeometry
 from app.world import World
 
@@ -221,6 +231,9 @@ class Swarm:
         extra = f" (diverted from routine jobs: {', '.join(diverted)})" if diverted else ""
         self.world.log("Swarm", "alert", f"ALL TEAMS MOBILISED to {name}: {', '.join(teams) or 'queued'}{extra}.")
         self.world.notify(f"Teams mobilised: {name}", f"{len(teams)} team(s) sent to {name} for {emergency.id}.")
+        self.world.post(
+            "Control", "all", f"🚨 ALL TEAMS: emergency at {name} ({emergency.id}). Check your new job now.", "alert"
+        )
         return order
 
     def _divert_for_emergency(self) -> list[str]:
@@ -264,6 +277,56 @@ class Swarm:
             orders.append(self._place_order(req))
         self.dispatch.step()
         return orders
+
+    # ------------------------------------------------------------------ #
+    # Team comms
+    # ------------------------------------------------------------------ #
+    def send_to_teams(self, to: str, text: str) -> Message:
+        if to != "all" and to not in self.world.vehicles:
+            raise UnknownZoneError(f"unknown vehicle '{to}'")
+        return self.world.post("Control", to, text.strip(), "chat")
+
+    def driver_message(self, vehicle_id: str, text: str, quick: str | None) -> Message:
+        """A team writes to control. Quick replies can trigger automatic actions."""
+        vehicle = self.world.vehicles.get(vehicle_id)
+        if vehicle is None:
+            raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
+        body = " · ".join(part for part in (QUICK_REPLIES.get(quick or ""), text.strip()) if part)
+        if not body:
+            raise UnknownZoneError("empty message")
+        here = self.world.nodes[vehicle.node_id].name
+        message = self.world.post(
+            vehicle_id, "Control", body, "alert" if quick in {"road_blocked", "need_help"} else "chat"
+        )
+        if quick == "road_blocked" and vehicle.path:
+            # One tap closes the road ahead for every vehicle; the swarm reroutes around it.
+            ahead = vehicle.path[0]
+            self.router.set_road(vehicle.node_id, ahead, blocked=True)
+            self.world.post("Control", "all", f"⛔ Road {here} ↔ {self.world.nodes[ahead].name} closed "
+                            f"(reported by {vehicle_id}). Routes updated.", "system")  # fmt: skip
+        if quick == "need_help":
+            self.world.raise_emergency(vehicle.node_id, "team", f"{vehicle_id} needs help at {here}. {text}".strip())
+        return message
+
+    def vehicle_messages(self, vehicle_id: str, *, mark_seen: bool = True) -> list[dict[str, Any]]:
+        if vehicle_id not in self.world.vehicles:
+            raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
+        mine = [m for m in self.world.messages if m.to in (vehicle_id, "all") or m.sender == vehicle_id]
+        if mark_seen:
+            for m in mine:
+                if m.to == vehicle_id:
+                    m.seen = True
+        return [_message_dict(m) for m in mine[-60:]]
+
+    def fleet_board(self) -> list[dict[str, Any]]:
+        """Which vehicles are in which area right now."""
+        board: dict[str, dict[str, Any]] = {}
+        for v in self.world.vehicles.values():
+            row = board.setdefault(v.node_id, {"zone": v.node_id, "name": self.world.nodes[v.node_id].name,
+                                               "truck": 0, "van": 0, "boat": 0, "vehicles": []})  # fmt: skip
+            row[v.kind.value] += 1
+            row["vehicles"].append(v.id)
+        return sorted(board.values(), key=lambda r: (-len(r["vehicles"]), r["name"]))
 
     def drain_outbox(self) -> list[dict[str, str]]:
         pending, self.world.outbox = self.world.outbox, []
@@ -371,6 +434,7 @@ class Swarm:
                     "load": dict(v.load),
                     "km_travelled": round(v.km_travelled, 1),
                     "gps": list(v.gps) if v.gps and self.fleet.is_tracked(v) else None,
+                    "last_heard": w.last_heard.get(v.id),
                 }
                 for v in w.vehicles.values()
             ],
@@ -436,6 +500,9 @@ class Swarm:
                 for e in sorted(w.emergencies, key=lambda e: (e.acknowledged, -e.tick))[:20]
             ],
             "needs": self.needs_by_zone(),
+            "messages": [_message_dict(m) for m in list(w.messages)[-80:]],
+            "fleet_board": self.fleet_board(),
+            "quick_replies": QUICK_REPLIES,
             "deliveries": self.delivery_log(),
         }
 
@@ -486,3 +553,10 @@ class Swarm:
             }
             for leg in done[:limit]
         ]
+
+
+def _message_dict(m: Message) -> dict[str, Any]:
+    return {
+        "id": m.id, "tick": m.tick, "at": m.at, "from": m.sender, "to": m.to, "text": m.text,
+        "kind": m.kind, "translation": m.translation, "seen": m.seen,
+    }  # fmt: skip

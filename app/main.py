@@ -28,8 +28,10 @@ from app.models import (
     BulkIn,
     CityIn,
     DeliveryIn,
+    DriverMessageIn,
     HazardIn,
     LocationIn,
+    MessageIn,
     ModeIn,
     OrderIn,
     ParseIn,
@@ -104,8 +106,9 @@ def client_ip(request: Request) -> str:
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data: https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "img-src 'self' data: blob: https://*.openfreemap.org; "
+        "connect-src 'self' https://*.openfreemap.org; worker-src 'self' blob:; child-src blob:; "
+        "font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -373,7 +376,11 @@ def create_app(
 
     @app.get("/api/cities")
     async def list_cities(request: Request) -> dict[str, Any]:
-        return {"current": swarm_of(request).city.name, "quick_picks": list(cities.QUICK_PICKS)}
+        return {
+            "current": swarm_of(request).city.name,
+            "quick_picks": list(cities.QUICK_PICKS),
+            "groups": {state: list(names) for state, names in cities.CITY_GROUPS.items()},
+        }
 
     @app.post("/api/city", dependencies=[Depends(ops_guard)])
     async def change_city(body: CityIn, request: Request) -> dict[str, Any]:
@@ -383,7 +390,7 @@ def create_app(
         scenario = city_cache.get(key)
         if scenario is None:
             try:
-                scenario = await cities.build_city(body.name)
+                scenario = await cities.build_city(body.name, country=body.country)
             except cities.CityError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             except httpx.HTTPError as exc:
@@ -401,6 +408,42 @@ def create_app(
             "areas": len(scenario.nodes),
             "source": scenario.source,
         }
+
+    @app.post("/api/messages", status_code=201, dependencies=[Depends(ops_guard)])
+    async def send_message(body: MessageIn, request: Request) -> dict[str, str]:
+        """Control room → one team or all teams."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                message = swarm.send_to_teams(body.to, body.text)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"id": message.id}
+
+    @app.get("/api/vehicles/{vehicle_id}/messages")
+    async def vehicle_messages(vehicle_id: str, request: Request) -> list[dict[str, Any]]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                return swarm.vehicle_messages(_safe_id(vehicle_id))
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/vehicles/{vehicle_id}/messages", status_code=201, dependencies=[Depends(driver_guard)])
+    async def driver_message(vehicle_id: str, body: DriverMessageIn, request: Request) -> dict[str, Any]:
+        """Team → control room. Quick replies like 'road blocked' or 'need help' act immediately."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                message = swarm.driver_message(_safe_id(vehicle_id), body.text, body.quick)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if body.text:
+            translation = await swarm.commander.translate(body.text)
+            if translation:
+                message.translation = translation
+        flush(swarm)
+        return {"id": message.id, "translation": message.translation}
 
     @app.get("/api/geometry")
     async def geometry(request: Request) -> dict[str, Any]:

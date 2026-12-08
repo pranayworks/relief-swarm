@@ -147,6 +147,21 @@ class Emergency:
 
 
 @dataclass
+class Message:
+    """One line of team radio: control room <-> vehicles."""
+
+    id: str
+    tick: int
+    at: str  # wall-clock time, ISO 8601
+    sender: str  # "Control" or a vehicle id
+    to: str  # "all", "Control" or a vehicle id
+    text: str
+    kind: str = "chat"  # chat | status | system | alert
+    translation: str | None = None
+    seen: bool = False
+
+
+@dataclass
 class Event:
     tick: int
     agent: str
@@ -208,8 +223,29 @@ class DeliveryIn(BaseModel):
         return value
 
 
+QUICK_REPLIES: dict[str, str] = {
+    "got_it": "Got it 👍",
+    "on_the_way": "On the way 🚚",
+    "reached": "Reached the location ✅",
+    "delayed": "Delayed ~15 min ⏱️",
+    "road_blocked": "Road blocked ahead ⛔",
+    "need_help": "Need help 🆘",
+}
+
+
+class MessageIn(BaseModel):
+    to: str = Field(default="all", pattern=r"^(all|[A-Za-z0-9_-]{1,20})$")
+    text: str = Field(min_length=1, max_length=280)
+
+
+class DriverMessageIn(BaseModel):
+    text: str = Field(default="", max_length=280)
+    quick: Literal["got_it", "on_the_way", "reached", "delayed", "road_blocked", "need_help"] | None = None
+
+
 class CityIn(BaseModel):
     name: str = Field(min_length=2, max_length=80, pattern=r"^[^<>{}\\]+$")
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")  # ISO code, e.g. "IN"
 
 
 class ModeIn(BaseModel):

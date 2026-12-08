@@ -13,6 +13,10 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 
 | Feature | What it does |
 |---|---|
+| 🗺️ **3D live map** | MapLibre GL with OpenFreeMap 3D buildings: tilt, rotate, switch styles. **3D water columns** rise over flooding areas, vehicles glide along real roads with a heading arrow, and each route is drawn ahead of the vehicle. Falls back to a plain map if tiles are unreachable. |
+| 📻 **Team comms side panel** | One place to talk to every team: live conversation feed, message **one team or all teams**, quick messages, voice dictation, read receipts (✓ sent, ✓✓ seen), and filters (from teams / alerts / one vehicle). Trucks report **automatically**: new job, reached pickup, delivered, rerouting, or cut off by water. |
+| ⚡ **One-tap field actions** | Drivers reply with one tap: *Got it, On the way, Reached, Delayed*. **Road blocked** closes the road ahead for every vehicle and the swarm reroutes. **Need help** raises an emergency (siren and phone push). Messages in Telugu, Hindi and other languages are **auto-translated** by Gemini. |
+| 🚚 **Fleet by area** | Live count of trucks, vans and boats in each area, plus a status card per vehicle (task, location, last heard). Click a card or map marker to message that team. |
 | 🌍 **Works in any city** | Type any city (Bengaluru, Chennai, Mumbai, Delhi…). Its real neighbourhoods are loaded from **OpenStreetMap**, flood risk is computed from **real ground elevation** (low-lying areas = higher risk), and roads follow real streets. Hyderabad ships as a hand-curated network. |
 | 🌤️ **Live weather bar** | Temperature, feels-like, humidity, wind with direction, rain, cloud cover, city-wide range and a 6-hour outlook with rain chances, refreshed every 5 minutes. Each area's weather appears in its map popup. |
 | 🗺️ **Real map with real roads** | A live street map of Hyderabad (OpenStreetMap / CARTO). Roads follow real road shapes and driving distances from the **Google Maps Routes API** (with a key) or OSRM. Every vehicle moves along the real road with an **arrow showing its direction**, and its planned route is drawn on the map. |
@@ -94,7 +98,7 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **101 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
+- **Testing:** **111 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
 - **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, WCAG AA contrast, patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
@@ -179,6 +183,8 @@ Free plans may sleep when idle. Point a free uptime monitor at `/api/health` eve
 | POST | `/api/sos` | Raise an SOS `{zone, people, message}`: siren + phone push |
 | POST | `/api/emergencies/{id}/mobilize` · `/ack` | Send every available team · acknowledge |
 | GET | `/api/geometry` | Real road shapes for the map |
+| POST | `/api/messages` | Control → one team or all `{to, text}` |
+| GET · POST | `/api/vehicles/{id}/messages` | Team inbox (marks seen) · team → control `{text, quick}` |
 | GET · POST | `/api/cities` · `/api/city` | Quick picks · switch the operation to any city `{name}` |
 | POST | `/api/reset` · GET `/api/health` | Reset · health check |
 
@@ -196,6 +202,6 @@ app/
   roads.py     real road geometry (Google Routes API / OSRM / offline)
   notify.py    real-time phone push (ntfy)
   main.py      FastAPI app, background heartbeat, security, logging
-static/        control-room dashboard (Leaflet map) and driver app (vanilla JS); Leaflet vendored
-tests/         101 pytest tests
+static/        control-room dashboard (MapLibre 3D map, comms panel) and driver app (vanilla JS); MapLibre vendored
+tests/         111 pytest tests
 ```

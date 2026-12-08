@@ -247,7 +247,7 @@ def test_geometry_endpoint_and_health(client):
 
 def test_csp_allows_map_tiles_only(client):
     csp = client.get("/").headers["content-security-policy"]
-    assert "https://*.basemaps.cartocdn.com" in csp and "script-src 'self';" in csp
+    assert "https://*.openfreemap.org" in csp and "script-src 'self';" in csp
 
 
 def test_background_heartbeat_runs_without_requests():

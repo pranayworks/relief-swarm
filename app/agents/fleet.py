@@ -145,6 +145,10 @@ class FleetAgent(Agent):
             if vehicle.id not in self._stuck:
                 self._stuck.add(vehicle.id)
                 self.tell("RouteAgent", f"{vehicle.id} cut off from {target_name}; holding position.")
+                here = self.world.nodes[vehicle.node_id].name
+                self.world.post(
+                    vehicle.id, "Control", f"Cut off from {target_name} by water. Holding at {here}.", "alert"
+                )
             vehicle.path = []
             return False
         self._stuck.discard(vehicle.id)
@@ -152,12 +156,14 @@ class FleetAgent(Agent):
         self.world.count("reroutes")
         via = " → ".join(self.world.nodes[n].name for n in route.path)
         self.report("reroute", f"{vehicle.id} rerouted to {target_name} via {via} ({route.km} km).")
+        self.world.post(vehicle.id, "Control", f"Rerouting to {target_name} via {via}.", "status")
         return True
 
     def apply_gps(self, vehicle: Vehicle, lat: float, lon: float, zone_id: str) -> None:
         """Record a real GPS fix and snap the vehicle to its nearest zone."""
         vehicle.gps = (lat, lon)
         vehicle.gps_at = self.clock()
+        self.world.last_heard[vehicle.id] = self.world.tick
         if zone_id == vehicle.node_id:
             return
         vehicle.node_id = zone_id
@@ -192,6 +198,13 @@ class FleetAgent(Agent):
             route = self.router.shortest_path(vehicle.node_id, order.destination, amphibious=vehicle.amphibious)
             vehicle.path = route.path[1:] if route else []  # empty: replanned (or held) next tick
             self.report("pickup", f"{vehicle.id} loaded {_fmt(leg.items)} at {supplier.name}.")
+            dest_name = self.world.nodes[order.destination].name
+            self.world.post(
+                vehicle.id,
+                "Control",
+                f"Reached {supplier.name}. Loaded {_fmt(leg.items)}. Heading to {dest_name}.",
+                "status",
+            )
             return
         # Drop-off complete: record what was actually handed over.
         actual = {item: min(qty, (delivered or leg.items).get(item, 0)) for item, qty in leg.items.items()}
@@ -215,6 +228,10 @@ class FleetAgent(Agent):
         if actual != leg.items:
             report += " Shortfall re-queued."
         self.report("delivery", report)
+        radio = f"Delivered {_fmt(actual)} at {dest} ({order.id})."
+        if leg.note:
+            radio += f" Note: {leg.note}"
+        self.world.post(vehicle.id, "Control", radio, "status")
         self.release(vehicle)
         all_legs_done = all(self.world.legs[lid].delivered for lid in order.legs)
         if all_legs_done and not any(order.remaining.values()):

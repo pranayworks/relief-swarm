@@ -6,9 +6,9 @@
   <meta name="description" content="ReliefSwarm: an AI agent swarm that coordinates emergency supply deliveries during Hyderabad floods.">
   <title>ReliefSwarm · Emergency Logistics Command</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f97316'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/vendor/leaflet/leaflet.js" defer></script>
+  <script src="/static/vendor/maplibre/maplibre-gl-csp.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -22,10 +22,11 @@
         <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · <span id="city-tagline">Hyderabad</span> urban floods</p>
       </div>
     </div>
-    <form id="city-form" class="city-form" role="search" aria-label="Change city" novalidate>
-      <label for="city-input">📍 City</label>
-      <input id="city-input" list="city-list" type="search" maxlength="80" autocomplete="off" placeholder="Search any city…" value="Hyderabad">
-      <datalist id="city-list"></datalist>
+    <form id="city-form" class="city-form" aria-label="Change city" novalidate>
+      <label for="city-select">📍 City</label>
+      <select id="city-select"><option value="Hyderabad">Hyderabad</option></select>
+      <label for="city-other" class="visually-hidden">Other city</label>
+      <input id="city-other" type="search" maxlength="80" autocomplete="off" placeholder="Type any city…" hidden>
       <button type="submit" class="btn">Go</button>
     </form>
     <div class="mode-switch" role="group" aria-label="Operating mode">
@@ -46,6 +47,7 @@
     </div>
   </header>
 
+  <div class="shell">
   <main id="main" tabindex="-1">
     <section id="emergency-banner" class="emergency-banner" aria-labelledby="emg-title" hidden>
       <div class="emg-light" aria-hidden="true"></div>
@@ -60,7 +62,7 @@
       </div>
     </section>
     <section class="weather-bar" aria-labelledby="wx-title">
-      <h2 id="wx-title" class="visually-hidden">Weather now</h2>
+      <h2 id="wx-title" class="wx-title">Weather now · <span id="wx-city">Hyderabad</span></h2>
       <div class="wx-now">
         <span class="wx-icon" id="wx-icon" aria-hidden="true">⏳</span>
         <div>
@@ -102,6 +104,18 @@
           <h2 id="map-title">Operations map</h2>
           <p class="hint" id="mode-hint">Drill: a cloudburst crosses the city; agents act before and during flooding.</p>
         </div>
+        <div class="map-toolbar" role="group" aria-label="Map view">
+          <button type="button" class="btn btn-small" id="btn-3d" aria-pressed="true">3D</button>
+          <label for="map-style" class="visually-hidden">Map style</label>
+          <select id="map-style" class="compact">
+            <option value="liberty">Streets (3D buildings)</option>
+            <option value="bright">Bright</option>
+            <option value="positron">Light</option>
+            <option value="dark">Dark</option>
+            <option value="fiord">Fiord</option>
+          </select>
+          <button type="button" class="btn btn-small" id="btn-fit">Fit city</button>
+        </div>
         <div class="map-wrap">
           <div id="map-loading" class="map-loading" role="status" aria-live="polite" hidden></div>
           <div id="map" class="live-map" role="region" aria-label="Live map: areas, real roads, suppliers and moving vehicles. The same data is in the tables below."></div>
@@ -116,6 +130,7 @@
           <li><span class="sw sw-shelter" aria-hidden="true"></span>Shelter</li>
           <li><span class="sw sw-forecast" aria-hidden="true"></span>Forecast to flood</li>
           <li><span class="sw sw-gps" aria-hidden="true"></span>Live GPS vehicle</li>
+          <li><span class="sw sw-flood" aria-hidden="true"></span>3D water columns = flood level</li>
           <li><span class="sw sw-arrow" aria-hidden="true">➤</span>Direction of travel</li>
           <li><span class="sw sw-route" aria-hidden="true"></span>Planned route</li>
         </ul>
@@ -303,6 +318,48 @@
       </section>
     </div>
   </main>
+
+  <aside id="comms" class="comms" aria-labelledby="comms-title">
+    <div class="comms-head">
+      <h2 id="comms-title">📻 Team comms</h2>
+      <span id="comms-unread" class="badge" hidden></span>
+    </div>
+
+    <section class="fleet-board" aria-labelledby="fleet-board-title">
+      <h3 id="fleet-board-title">Fleet by area</h3>
+      <ul id="fleet-areas" class="fleet-areas"></ul>
+      <ul id="fleet-chips" class="fleet-chips" aria-label="Vehicles: select one to message it"></ul>
+    </section>
+
+    <div class="feed-filter" role="group" aria-label="Show messages">
+      <button type="button" class="chip-btn" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="chip-btn" data-filter="teams" aria-pressed="false">From teams</button>
+      <button type="button" class="chip-btn" data-filter="alerts" aria-pressed="false">Alerts</button>
+      <button type="button" class="chip-btn" data-filter="selected" aria-pressed="false" id="filter-selected">Selected</button>
+    </div>
+    <ol id="feed" class="feed" aria-live="polite" aria-label="Team conversation, newest at the bottom"></ol>
+
+    <form id="msg-form" class="composer" novalidate>
+      <div class="composer-row">
+        <label for="msg-to">To</label>
+        <select id="msg-to"><option value="all">📢 All teams</option></select>
+      </div>
+      <div class="quick" id="control-quick" aria-label="Quick messages">
+        <button type="button" class="chip-btn" data-text="Status update please?">Status?</button>
+        <button type="button" class="chip-btn" data-text="Proceed with caution: water rising on your route.">Caution</button>
+        <button type="button" class="chip-btn" data-text="Hold your position until further notice.">Hold</button>
+        <button type="button" class="chip-btn" data-text="Return to your depot after this drop.">Return</button>
+        <button type="button" class="chip-btn" data-text="Emergency jobs first. Drop routine work.">Emergency first</button>
+      </div>
+      <label for="msg-text" class="visually-hidden">Message</label>
+      <div class="composer-row">
+        <textarea id="msg-text" rows="2" maxlength="280" placeholder="Message… (Enter to send)"></textarea>
+        <button type="button" id="msg-voice" class="btn btn-icon" aria-label="Dictate message" hidden>🎤</button>
+        <button type="submit" class="btn btn-primary">Send</button>
+      </div>
+    </form>
+  </aside>
+  </div>
 
   <footer class="footer">
     <p>Built with FastAPI, Gemini (Google Gen AI SDK / Vertex AI), Open-Meteo live weather and forecasts, deployed on Google Cloud Run. Emergency: dial 112.</p>

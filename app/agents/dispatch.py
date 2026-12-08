@@ -87,6 +87,14 @@ class DispatchAgent(Agent):
             order.legs.append(leg.id)
             order.status = OrderStatus.PENDING
             self.fleet.assign(plan.vehicle, leg.id, option.supplier.node_id, plan.to_pickup)
+            self.world.post(
+                "Control",
+                plan.vehicle.id,
+                f"New job {order.id} ({order.priority.name.lower()}): collect "
+                f"{', '.join(f'{q} {i}' for i, q in load.items())} at {option.supplier.name}, "
+                f"deliver to {dest_name}. ETA ~{plan.eta_ticks:.0f} min.",
+                "system",
+            )
             self.tell(
                 "FleetAgent",
                 f"{plan.vehicle.id} ({plan.vehicle.kind.value}): collect "
@@ -108,9 +116,13 @@ class DispatchAgent(Agent):
             f"Supplier {option.supplier.name}: covers {sum(option.available.values())}/{needed} "
             f"outstanding units via the safest reachable route ({n_suppliers} supplier(s) considered).",
         ]
-        vehicle = f"{plan.vehicle.id} ({plan.vehicle.kind.value}), ETA {plan.eta_ticks:.0f} min"
+        vehicle = f"{plan.vehicle.id} ({plan.vehicle.kind.value}, {plan.vehicle.capacity} units), ETA {plan.eta_ticks:.0f} min"
         if plan.runner_up:
-            vehicle += f" vs next best {plan.runner_up[0]} at {plan.runner_up[1]:.0f} min"
+            other = self.world.vehicles[plan.runner_up[0]]
+            vehicle += (
+                f": most supplies delivered per minute, ahead of {other.id} "
+                f"({other.capacity} units, ETA {plan.runner_up[1]:.0f} min)"
+            )
         parts.append(f"Vehicle {vehicle}; {plan.candidates} idle vehicle(s) compared.")
         if plan.vehicle.amphibious and nodes[order.destination].hazard >= WARNING_LEVEL:
             parts.append("Boat chosen because the destination is flooded or flooding.")

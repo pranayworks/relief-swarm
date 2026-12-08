@@ -40,10 +40,28 @@ MIN_SPACING_KM = 1.2
 NEIGHBOURS = 3
 USER_AGENT = {"User-Agent": "ReliefSwarm/1.0 (emergency logistics demo)"}
 
-QUICK_PICKS: tuple[str, ...] = (
-    "Hyderabad", "Bengaluru", "Chennai", "Mumbai", "Delhi", "Kolkata", "Pune", "Ahmedabad",
-    "Visakhapatnam", "Vijayawada", "Warangal", "Kochi", "Guwahati", "Patna",
-)  # fmt: skip
+# Dropdown list: Indian cities grouped by state (geocoded inside India so e.g. Kochi isn't Japan).
+CITY_GROUPS: dict[str, tuple[str, ...]] = {
+    "Telangana": ("Hyderabad", "Warangal", "Karimnagar", "Nizamabad", "Khammam"),
+    "Andhra Pradesh": ("Visakhapatnam", "Vijayawada", "Guntur", "Tirupati", "Nellore", "Kakinada"),
+    "Karnataka": ("Bengaluru", "Mysuru", "Mangaluru", "Hubballi"),
+    "Tamil Nadu": ("Chennai", "Coimbatore", "Madurai", "Tiruchirappalli"),
+    "Kerala": ("Kochi", "Thiruvananthapuram", "Kozhikode"),
+    "Maharashtra": ("Mumbai", "Pune", "Nagpur", "Nashik"),
+    "Gujarat": ("Ahmedabad", "Surat", "Vadodara"),
+    "Delhi NCR": ("Delhi", "Gurugram", "Noida"),
+    "West Bengal": ("Kolkata",),
+    "Odisha": ("Bhubaneswar", "Cuttack"),
+    "Assam": ("Guwahati",),
+    "Bihar": ("Patna",),
+    "Uttar Pradesh": ("Lucknow", "Prayagraj", "Varanasi"),
+    "Rajasthan": ("Jaipur",),
+    "Madhya Pradesh": ("Bhopal", "Indore"),
+    "Punjab & Chandigarh": ("Chandigarh", "Ludhiana"),
+    "Uttarakhand": ("Dehradun",),
+    "Jammu & Kashmir": ("Srinagar",),
+}
+QUICK_PICKS: tuple[str, ...] = tuple(city for group in CITY_GROUPS.values() for city in group)
 
 # Alert languages (besides English) by Indian state.
 STATE_LANGUAGES: dict[str, tuple[str, ...]] = {
@@ -98,8 +116,11 @@ def slug(text: str) -> str:
 # --------------------------------------------------------------------------- #
 # Building a city from open data
 # --------------------------------------------------------------------------- #
-async def geocode(client: httpx.AsyncClient, query: str) -> dict:
-    response = await client.get(GEOCODE_URL, params={"name": query, "count": 1, "language": "en", "format": "json"})
+async def geocode(client: httpx.AsyncClient, query: str, country: str | None = None) -> dict:
+    params = {"name": query, "count": 1, "language": "en", "format": "json"}
+    if country:
+        params["countryCode"] = country
+    response = await client.get(GEOCODE_URL, params=params)
     response.raise_for_status()
     results = response.json().get("results") or []
     if not results:
@@ -204,11 +225,11 @@ def _spread(ids: list[str], points: dict[str, tuple[float, float]], count: int) 
     return chosen
 
 
-async def build_city(query: str, client: httpx.AsyncClient | None = None) -> CityScenario:
+async def build_city(query: str, client: httpx.AsyncClient | None = None, country: str | None = None) -> CityScenario:
     own = client is None
     client = client or httpx.AsyncClient(timeout=30.0, headers=USER_AGENT)
     try:
-        place = await geocode(client, query)
+        place = await geocode(client, query, country)
         lat, lon = float(place["latitude"]), float(place["longitude"])
         picked = pick_areas(await fetch_areas(client, lat, lon), lat, lon)
         if len(picked) < MIN_AREAS:

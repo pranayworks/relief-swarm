@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app import data
-from app.models import Edge, Emergency, Event, Leg, Node, Order, Supplier, Vehicle
+from app.models import Edge, Emergency, Event, Leg, Message, Node, Order, Supplier, Vehicle
 
 if TYPE_CHECKING:
     from app.cities import CityScenario
 
 MAX_EVENTS = 300
+MAX_MESSAGES = 400
 
 
 @dataclass
@@ -28,6 +30,8 @@ class World:
     counters: dict[str, int] = field(default_factory=dict)
     emergencies: list[Emergency] = field(default_factory=list)
     outbox: list[dict[str, str]] = field(default_factory=list)  # phone notifications to send
+    messages: deque[Message] = field(default_factory=lambda: deque(maxlen=MAX_MESSAGES))
+    last_heard: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of last message / GPS
     city: CityScenario | None = None
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)
@@ -68,6 +72,22 @@ class World:
 
     def count(self, key: str, amount: int = 1) -> None:
         self.counters[key] = self.counters.get(key, 0) + amount
+
+    def post(self, sender: str, to: str, text: str, kind: str = "chat") -> Message:
+        """Put a message on the team channel (visible in the control room and the driver app)."""
+        message = Message(
+            id=self.next_id("MSG"),
+            tick=self.tick,
+            at=datetime.now(UTC).isoformat(timespec="seconds"),
+            sender=sender,
+            to=to,
+            text=text[:280],
+            kind=kind,
+        )
+        self.messages.append(message)
+        if sender in self.vehicles:
+            self.last_heard[sender] = self.tick
+        return message
 
     def notify(self, title: str, message: str, *, urgent: bool = False) -> None:
         self.outbox.append({"title": title, "message": message, "priority": "urgent" if urgent else "default"})

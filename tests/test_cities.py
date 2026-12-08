@@ -128,7 +128,7 @@ def test_hyderabad_is_the_curated_default():
 
 
 def test_city_api(monkeypatch):
-    async def fake_build(name, client=None):
+    async def fake_build(name, client=None, country=None):
         async with httpx.AsyncClient(transport=httpx.MockTransport(bengaluru_handler)) as c:
             return await build_city(name, c)
 
