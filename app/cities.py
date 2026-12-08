@@ -322,7 +322,7 @@ async def build_city(query: str, client: httpx.AsyncClient | None = None, countr
         ("DRN-1", VehicleKind.DRONE, 40, 1.5, depots[1 % len(depots)]),
         ("DRN-2", VehicleKind.DRONE, 40, 1.5, depots[2 % len(depots)]),
     ]
-    shelters = {zone: 600 for zone in by_risk[: min(9, max(3, len(by_risk) // 2))]}
+    shelters = dict.fromkeys(by_risk[: min(9, max(3, len(by_risk) // 2))], 600)
     region, country = place.get("admin1", ""), place.get("country", "")
     languages = STATE_LANGUAGES.get(region, ("Hindi",)) if country == "India" else ()
     drift = 0.12 * max(0.6, math.cos(math.radians(lat)))

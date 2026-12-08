@@ -13,4 +13,7 @@ line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "C4", "RET", "PIE", "PL"]
+# Magic numbers and argument counts are natural in a simulation; imports inside
+# functions are used only to break import cycles and for optional dependencies.
+ignore = ["PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLC0415"]

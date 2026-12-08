@@ -8,17 +8,17 @@ from app.world import World
 
 
 def make_settings(**overrides) -> Settings:
-    base = dict(
-        gemini_api_key=None,
-        use_vertex_ai=False,
-        gemini_model="gemini-2.5-flash",
-        live_weather=False,
-        weather_ttl_seconds=600.0,
-        seconds_per_tick=3600.0,  # clock effectively frozen unless a test runs ticks
-        max_ticks_per_request=30,
-        rate_limit_per_minute=1000,
-        load_road_geometry=False,
-    )
+    base = {
+        "gemini_api_key": None,
+        "use_vertex_ai": False,
+        "gemini_model": "gemini-2.5-flash",
+        "live_weather": False,
+        "weather_ttl_seconds": 600.0,
+        "seconds_per_tick": 3600.0,  # clock effectively frozen unless a test runs ticks
+        "max_ticks_per_request": 30,
+        "rate_limit_per_minute": 1000,
+        "load_road_geometry": False,
+    }
     base.update(overrides)
     return Settings(**base)
 

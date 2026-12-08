@@ -10,7 +10,7 @@ th { background: #fafafa; }
 .r-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0; }
 .r-grid dt { color: #555; font-size: .75rem; }
 .r-grid dd { margin: 0 0 6px; font-size: 1.2rem; font-weight: 700; }
-button { background: #f97316; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+button { background: #c2410c; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
 footer { margin-top: 24px; color: #666; font-size: .8rem; }
 @media print {
   body { background: #fff; }
@@ -19,4 +19,4 @@ footer { margin-top: 24px; color: #666; font-size: .8rem; }
   section { break-inside: avoid; }
 }
 .r-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.r-btn { display: inline-block; background: #fff; color: #9a3412; border: 2px solid #f97316; border-radius: 6px; padding: 6px 12px; font-weight: 700; text-decoration: none; }
+.r-btn { display: inline-block; background: #fff; color: #9a3412; border: 2px solid #c2410c; border-radius: 6px; padding: 6px 12px; font-weight: 700; text-decoration: none; }

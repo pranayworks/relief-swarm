@@ -7,11 +7,16 @@ description so families and rescuers can match people; nothing else.
 
 from __future__ import annotations
 
+import hmac
+import secrets
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.data import haversine_km
+from app.models import VehiclePhase
 from app.sms import mask, normalise_phone
 from app.world import World
 
@@ -191,7 +196,6 @@ def volunteer_row(world: World, v: Volunteer) -> dict:
 
 def best_volunteers(world: World, zone: str, skill: str | None = None, limit: int = 5) -> list[dict]:
     """Available volunteers nearest to ``zone`` (straight-line), optionally with a skill."""
-    from app.data import haversine_km
 
     target = world.nodes[zone]
     pool = [v for v in world.volunteers.values() if v.status == "available" and (not skill or skill in v.skills)]
@@ -252,14 +256,11 @@ class ChatThread:
     closed: bool = False
 
 
-def _stamp(world: World) -> str:
-    from datetime import UTC, datetime
-
+def _stamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def start_chat(world: World, req: ChatStartIn) -> ChatThread:
-    import secrets
 
     zone = _zone(world, req.zone)
     if len(world.chats) >= MAX_THREADS:
@@ -275,7 +276,7 @@ def start_chat(world: World, req: ChatStartIn) -> ChatThread:
 def citizen_post(world: World, thread: ChatThread, text: str) -> dict:
     if thread.closed:
         thread.closed = False  # a new message reopens the conversation
-    message = {"from": "citizen", "text": _clean(text), "tick": world.tick, "at": _stamp(world)}
+    message = {"from": "citizen", "text": _clean(text), "tick": world.tick, "at": _stamp()}
     thread.messages.append(message)
     del thread.messages[:-MAX_THREAD_MESSAGES]
     thread.unread += 1
@@ -284,7 +285,7 @@ def citizen_post(world: World, thread: ChatThread, text: str) -> dict:
 
 def control_post(world: World, thread_id: str, text: str) -> dict:
     thread = get_thread(world, thread_id)
-    message = {"from": "control", "text": _clean(text), "tick": world.tick, "at": _stamp(world)}
+    message = {"from": "control", "text": _clean(text), "tick": world.tick, "at": _stamp()}
     thread.messages.append(message)
     del thread.messages[:-MAX_THREAD_MESSAGES]
     thread.unread = 0
@@ -299,7 +300,6 @@ def get_thread(world: World, thread_id: str) -> ChatThread:
 
 
 def check_token(thread: ChatThread, token: str) -> bool:
-    import hmac
 
     return hmac.compare_digest(thread.token, token or "")
 
@@ -344,8 +344,6 @@ def incoming(world: World) -> list[dict]:
 
 def nearest_team(world: World, zone: str) -> str | None:
     """Nearest on-duty vehicle that is not mid-delivery (straight-line distance)."""
-    from app.data import haversine_km
-    from app.models import VehiclePhase
 
     target = world.nodes[zone]
     free = [v for v in world.vehicles.values() if v.available and v.phase is VehiclePhase.IDLE]

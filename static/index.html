@@ -96,16 +96,16 @@
       <section data-view="inbox" class="panel" data-key="incoming" aria-labelledby="incoming-title">
         <div class="panel-head"><h2 id="incoming-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Incoming from the public</span></h2><span class="badge" id="incoming-badge">0 new</span></div>
         <p class="hint">SOS, citizen orders, missing people and chats. Send the nearest team or volunteer in one click.</p>
-        <ul id="incoming-rows" class="incoming-list" aria-live="polite"></ul>
+        <ul id="incoming-rows" tabindex="0" class="incoming-list" aria-live="polite"></ul>
       </section>
 
       <section data-view="inbox" class="panel" data-key="chat" aria-labelledby="chat-title">
         <div class="panel-head"><h2 id="chat-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#headset"/></svg><span>Chat with people</span></h2><span class="badge" id="chat-badge">0 unread</span></div>
         <div class="chat-box">
-          <ul id="chat-threads" class="chat-threads" aria-label="Conversations"></ul>
+          <ul id="chat-threads" tabindex="0" class="chat-threads" aria-label="Conversations"></ul>
           <div class="chat-pane">
             <p id="chat-with" class="chat-with">Pick a conversation</p>
-            <ol id="chat-log" class="chat-log" aria-live="polite"></ol>
+            <ol id="chat-log" tabindex="0" class="chat-log" aria-live="polite"></ol>
             <div class="quick" id="chat-quick">
               <button type="button" class="chip-btn" data-say="Help is on the way. Stay where you are if it is safe.">On the way</button>
               <button type="button" class="chip-btn" data-say="Please move to the highest floor or roof and stay there.">Go higher</button>
@@ -280,7 +280,7 @@
 
       <section data-view="operations" class="panel wide" data-key="orders" aria-labelledby="orders-title">
         <div class="panel-head"><h2 id="orders-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#receipt"/></svg><span>Relief orders</span></h2></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="orders-title">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Relief orders table">
           <table class="data-table">
             <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested · why</th></tr></thead>
             <tbody id="order-rows"></tbody>
@@ -290,7 +290,7 @@
 
       <section data-view="operations" class="panel wide" data-key="needs" data-collapsed aria-labelledby="needs-title">
         <div class="panel-head"><h2 id="needs-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg><span>Needs &amp; deliveries by area</span></h2><p class="hint">Where items went and where they are still needed</p></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="needs-title">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Needs &amp; deliveries by area table">
           <table class="data-table">
             <thead><tr><th scope="col">Area</th><th scope="col">Requested</th><th scope="col">Delivered</th><th scope="col">On the way</th><th scope="col">Still to assign</th></tr></thead>
             <tbody id="needs-rows"></tbody>
@@ -300,7 +300,7 @@
 
       <section data-view="operations" class="panel" data-key="dlog" data-collapsed aria-labelledby="dlog-title">
         <div class="panel-head"><h2 id="dlog-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#check"/></svg><span>Delivery log</span></h2><p class="hint">Reported by ground teams</p></div>
-        <ol id="delivery-log" class="event-log" aria-label="Most recent deliveries first"></ol>
+        <ol id="delivery-log" tabindex="0" class="event-log" aria-label="Most recent deliveries first"></ol>
       </section>
 
       <section data-view="public" class="panel" data-key="field" data-collapsed aria-labelledby="field-title">
@@ -357,7 +357,7 @@
 
       <section data-view="public" class="panel wide" data-key="shelters" aria-labelledby="shel-title">
         <div class="panel-head"><h2 id="shel-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#home"/></svg><span>Shelters</span></h2><p class="hint">Supplies, days left, safe check-ins, SOS and hand-over codes</p></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shel-title">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Shelters table">
           <table class="data-table">
             <thead><tr><th scope="col">Shelter</th><th scope="col">People</th><th scope="col">Flood</th><th scope="col">Received</th><th scope="col">Water left</th><th scope="col">Food left</th><th scope="col">Marked safe</th><th scope="col">SOS</th><th scope="col">Hand-over code</th></tr></thead>
             <tbody id="shelter-rows"></tbody>
@@ -368,18 +368,18 @@
       <section data-view="public" class="panel" data-key="missing" aria-labelledby="missing-title">
         <div class="panel-head"><h2 id="missing-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Missing people</span></h2><span class="badge" id="missing-badge">0 open</span></div>
         <p class="hint">Reported by families on the citizen page. Every team gets a look-out message.</p>
-        <ul id="missing-rows" class="restock-list community-list" aria-live="polite"></ul>
+        <ul id="missing-rows" tabindex="0" class="restock-list community-list" aria-live="polite"></ul>
       </section>
 
       <section data-view="public" class="panel" data-key="volunteers" aria-labelledby="vol-title">
         <div class="panel-head"><h2 id="vol-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg><span>Volunteers</span></h2><span class="badge" id="vol-badge">0 available</span></div>
         <p class="hint" id="vol-skills">Local people with boats, tractors and skills who signed up to help.</p>
-        <ul id="vol-rows" class="restock-list community-list" aria-live="polite"></ul>
+        <ul id="vol-rows" tabindex="0" class="restock-list community-list" aria-live="polite"></ul>
       </section>
 
       <section data-view="fleet" class="panel" data-key="fleet" data-collapsed aria-labelledby="fleet-title">
         <div class="panel-head"><h2 id="fleet-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#truck"/></svg><span>Fleet</span></h2></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="fleet-title">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Fleet table">
           <table class="data-table">
             <thead><tr><th scope="col">Vehicle</th><th scope="col">Location</th><th scope="col">Task</th><th scope="col">Load</th></tr></thead>
             <tbody id="fleet-rows"></tbody>
@@ -399,7 +399,7 @@
           <div class="field"><label for="s-qty">In stock now</label><input id="s-qty" name="quantity" type="number" min="0" max="100000" step="10" value="0" inputmode="numeric"></div>
           <button type="submit" class="btn">Update stock</button>
         </form>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="supply-title">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Supplier inventory table">
           <table class="data-table">
             <thead><tr><th scope="col">Supplier</th><th scope="col">Water</th><th scope="col">Food</th><th scope="col">Medical</th><th scope="col">Blankets</th></tr></thead>
             <tbody id="supply-rows"></tbody>
@@ -424,7 +424,7 @@
 
       <section data-view="insights" class="panel log-panel wide" data-key="log" data-collapsed aria-labelledby="log-title">
         <div class="panel-head"><h2 id="log-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#bot"/></svg><span>Agent activity</span></h2><p class="hint">Messages between the 7 agents</p></div>
-        <ol id="event-log" class="event-log" aria-label="Most recent agent events first"></ol>
+        <ol id="event-log" tabindex="0" class="event-log" aria-label="Most recent agent events first"></ol>
       </section>
     </div>
   </main>
@@ -447,7 +447,7 @@
       <button type="button" class="chip-btn" data-filter="alerts" aria-pressed="false">Alerts</button>
       <button type="button" class="chip-btn" data-filter="selected" aria-pressed="false" id="filter-selected">Selected</button>
     </div>
-    <ol id="feed" class="feed" aria-live="polite" aria-label="Team conversation, newest at the bottom"></ol>
+    <ol id="feed" tabindex="0" class="feed" aria-live="polite" aria-label="Team conversation, newest at the bottom"></ol>
 
     <form id="msg-form" class="composer" novalidate>
       <div class="composer-row">

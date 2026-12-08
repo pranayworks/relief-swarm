@@ -20,6 +20,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
+from xml.sax.saxutils import escape
 
 import httpx
 
@@ -146,6 +147,4 @@ def twilio_signature(token: str, url: str, params: dict[str, str]) -> str:
 
 def twiml(message: str) -> str:
     """Minimal TwiML reply, XML-escaped."""
-    from xml.sax.saxutils import escape
-
     return f'<?xml version="1.0" encoding="UTF-8"?><Response><Message>{escape(message)}</Message></Response>'

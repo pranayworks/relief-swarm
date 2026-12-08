@@ -94,7 +94,7 @@
     <section id="pane-shelter" role="tabpanel" aria-labelledby="tab-shelter" class="panel" hidden>
       <h2>Nearest relief shelters</h2>
       <button type="button" class="btn" id="shelter-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Sort by distance from me</button>
-      <ol id="shelter-list" class="shelter-list"></ol>
+      <ol id="shelter-list" tabindex="0" class="shelter-list"></ol>
     </section>
 
     <section id="pane-sms" role="tabpanel" aria-labelledby="tab-sms" class="panel" hidden>
@@ -123,7 +123,7 @@
         <input id="missing-q" type="search" maxlength="80" placeholder="Search by name">
         <button type="submit" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#focus"/></svg> Search</button>
       </form>
-      <ul id="missing-list" class="shelter-list" aria-live="polite"></ul>
+      <ul id="missing-list" tabindex="0" class="shelter-list" aria-live="polite"></ul>
       <h3 class="sub-head">Report a missing person</h3>
       <form id="missing-form" class="stack" novalidate>
         <label for="mp-name">Full name</label>
@@ -153,7 +153,7 @@
       </form>
       <div id="chat-room" hidden>
         <p class="hint" id="chat-room-title"></p>
-        <ol id="chat-log" class="chat-log citizen-log" aria-live="polite"></ol>
+        <ol id="chat-log" tabindex="0" class="chat-log citizen-log" aria-live="polite"></ol>
         <form id="chat-reply" class="composer-row" novalidate>
           <label for="chat-text" class="visually-hidden">Your message</label>
           <input id="chat-text" type="text" maxlength="500" placeholder="Type a message">

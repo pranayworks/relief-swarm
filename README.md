@@ -196,10 +196,10 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 ## Quality, security, accessibility
 
-- **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
+- **Security:** see [SECURITY.md](SECURITY.md) for the full threat model. Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **218 pytest tests in 17 test files in `tests/`** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security, plus UI smoke tests (every page served with CSP, every icon and static file reference resolves, labelled inputs, no `innerHTML`/inline handlers). CI runs ruff and pytest with a coverage gate on every push: `pytest --cov=app`.
-- **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, light and dark themes with WCAG AA contrast, a single SVG icon set (no emoji in the interface), patterns as well as colour on the map, and `prefers-reduced-motion` support.
+- **Testing:** **262 pytest tests in 18 test files in `tests/`** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security, plus UI smoke tests (every page served with CSP, every icon and static file reference resolves, labelled inputs, no `innerHTML`/inline handlers). CI runs ruff and pytest with a coverage gate on every push: `pytest --cov=app`.
+- **Accessibility:** zero violations in an axe-core WCAG 2.1 AA audit of every screen in light and dark theme; automated tests check colour contrast of every theme colour pair, keyboard access to every scrolling list and unique landmark names; semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, light and dark themes with WCAG AA contrast, a single SVG icon set (no emoji in the interface), patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
 
@@ -304,16 +304,25 @@ Interactive API docs are at `/docs`.
 
 ```
 app/
-  agents/      weather, demand, dispatch, supply, routing, fleet, commander (Gemini)
-  swarm.py     orchestrator, modes, read models
-  world.py     shared state and event log
-  data.py      Hyderabad: 18 areas, 27 roads, 5 suppliers, 7 vehicles, Musi river, Hussain Sagar
-  cities.py    any city from open data (geocoding, OpenStreetMap areas, elevation-based flood risk)
-  roads.py     real road geometry (Google Routes API / OSRM / offline)
-  notify.py    real-time phone push (ntfy)
-  sms.py       public SMS alerts (Twilio, preview mode)
-  media.py     delivery photos, signatures and SOS photos (validated, in memory)
-  main.py      FastAPI app, background heartbeat, security, logging
-static/        control-room dashboard (MapLibre 3D map, comms panel) and driver app (vanilla JS); MapLibre vendored
-tests/         133 pytest tests
+  main.py        app factory: security middleware, rate limits, logging, background heartbeat
+  api/           HTTP routes, one module per audience
+    core.py        control room: state, orders, hazards, cities, alerts, reports, emergencies
+    fleet.py       vehicles and driver app: tasks, GPS, deliveries, team messages
+    public.py      citizens: SOS (web and plain SMS), safe check-ins, shelters, SMS alerts
+    community.py   missing people, volunteers, citizen chat, nearest team
+    pages.py       HTML pages, offline service worker, uploaded media
+    deps.py        shared services (SMS, media, push) and access-code guards
+  agents/        weather, demand, dispatch, supply, routing, fleet, commander (Gemini)
+  swarm.py       orchestrator, modes, read models
+  world.py       shared state and event log
+  community.py   missing-person register, volunteers, citizen chat (domain logic)
+  data.py        Hyderabad: 18 areas, 27 roads, 5 suppliers, 9 vehicles
+  cities.py      any city from open data (geocoding, OpenStreetMap areas, elevation-based flood risk)
+  roads.py       real road geometry (Google Routes API / OSRM / offline)
+  report.py      shift report (CSV / JSON)
+  notify.py, sms.py, media.py   phone push, SMS (send + inbound SOS), validated photo uploads
+static/          dashboard, driver app, citizen page (vanilla JS, i18n, offline service worker)
+tests/           262 pytest tests in 18 files, including quality gates (structure, WCAG contrast, keyboard access)
+SECURITY.md      threat model and how each risk is handled
+.env.example     every setting, documented (no secrets)
 ```
