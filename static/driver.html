@@ -38,6 +38,11 @@
       <p id="gps-status" class="form-status" role="status" aria-live="polite">Location is not being shared.</p>
     </section>
 
+    <section id="fatigue" class="panel fatigue" role="alert" hidden>
+      <p id="fatigue-text"></p>
+      <button type="button" id="fatigue-ok" class="btn btn-primary">☕ Taking a break</button>
+    </section>
+
     <section class="panel nav-card" aria-labelledby="nav-title" id="nav-card" hidden>
       <h2 id="nav-title">Navigate</h2>
       <div class="nav-main">
@@ -75,6 +80,7 @@
         <button type="button" class="chip-btn chip-danger" data-quick="need_help">Need help 🆘</button>
       </div>
       <ol id="driver-feed" class="feed driver-feed" aria-live="polite" aria-label="Messages, newest at the bottom"></ol>
+      <p id="offline-count" class="hint" aria-live="polite"></p>
       <form id="driver-msg" class="composer-row" novalidate>
         <label for="driver-text" class="visually-hidden">Message to control</label>
         <input id="driver-text" type="text" maxlength="280" placeholder="Type or speak (any language)…">

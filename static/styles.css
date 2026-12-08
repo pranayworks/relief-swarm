@@ -406,3 +406,9 @@ body.comms-hidden .comms { transform: translateX(100%); opacity: 0; pointer-even
 .shelter-list li.closed { opacity: .6; }
 .stop-row { margin-top: 14px; }
 .citizen a { color: #93c5fd; }
+.sig-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.sig-pad { width: 100%; max-width: 420px; height: 140px; border-radius: 8px; border: 2px dashed var(--border); touch-action: none; background: #fff; }
+.photo-preview { max-width: 100%; max-height: 180px; border-radius: 8px; margin-top: 6px; }
+.label-like { font-size: .82rem; color: var(--muted); font-weight: 600; }
+.fatigue { border-color: var(--risky); background: #2b230d; display: grid; gap: 8px; }
+.deliver-form .consent { font-size: .9rem; }

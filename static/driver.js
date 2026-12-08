@@ -134,6 +134,7 @@ async function refreshTask() {
     const task = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}`);
     renderNav(task);
     renderDuty(task.available);
+    checkFatigue(task.stats);
     const key = task.job ? `${task.job.order}|${task.phase}|${JSON.stringify(task.job.items)}` : `idle|${task.id}`;
     const route = task.cut_off
       ? "No safe road right now (flooding ahead). Hold position; you will be rerouted automatically."
@@ -147,7 +148,7 @@ async function refreshTask() {
     }
     renderedKey = key;
     const box = $("job");
-    $("btn-arrive").hidden = !task.job || task.phase === "to_dropoff";
+    $("btn-arrive").hidden = true; // pickup is confirmed through the loading checklist
     if (!task.job) {
       box.replaceChildren(el("p", { text: `${task.id} is idle at ${task.zone}. Stand by: the swarm will assign you automatically.` }));
       return;
@@ -165,11 +166,57 @@ async function refreshTask() {
       ]),
       el("p", { className: "muted small", text: `Why you: ${task.job.reason}` }),
     ];
-    if (!pickup) parts.push(deliveryForm(task.job.items));
+    parts.push(pickup ? pickupChecklist() : deliveryForm(task.job.items));
     box.replaceChildren(...parts);
   } catch (err) {
     $("job").replaceChildren(el("p", { className: "muted", text: err.message }));
   }
+}
+
+// Shrink a camera photo in the browser so it uploads fast on weak networks.
+function shrinkImage(file, maxSide = 1024) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(img.src);
+      resolve(canvas.toDataURL("image/jpeg", 0.7));
+    };
+    img.onerror = () => reject(new Error("Couldn't read that photo"));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function signaturePad() {
+  const canvas = el("canvas", { className: "sig-pad", width: "600", height: "200", "aria-label": "Recipient signature: draw with your finger" });
+  const ctx = canvas.getContext("2d");
+  ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.strokeStyle = "#111";
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let drawing = false, signed = false;
+  const point = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height];
+  };
+  canvas.addEventListener("pointerdown", (e) => { drawing = true; signed = true; canvas.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...point(e)); });
+  canvas.addEventListener("pointermove", (e) => { if (drawing) { ctx.lineTo(...point(e)); ctx.stroke(); } });
+  canvas.addEventListener("pointerup", () => { drawing = false; });
+  const clear = el("button", { type: "button", className: "btn btn-small", text: "Clear" });
+  clear.addEventListener("click", () => { ctx.fillRect(0, 0, canvas.width, canvas.height); signed = false; });
+  return { node: el("div", { className: "sig-wrap" }, [canvas, clear]), value: () => (signed ? canvas.toDataURL("image/png") : null) };
+}
+
+function pickupChecklist() {
+  const checks = ["All items counted against the job", "Load secured and covered from rain", "Fuel enough for the trip", "First-aid kit and life jackets on board"];
+  const boxes = checks.map((text, i) => el("label", { className: "consent" }, [el("input", { type: "checkbox", id: `chk-${i}` }), document.createTextNode(text)]));
+  const button = el("button", { type: "button", className: "btn btn-primary wide", text: "✅ Confirm pickup", disabled: "" });
+  const update = () => { if (boxes.every((b) => b.querySelector("input").checked)) button.removeAttribute("disabled"); else button.setAttribute("disabled", ""); };
+  boxes.forEach((b) => b.querySelector("input").addEventListener("change", update));
+  button.addEventListener("click", confirmArrival);
+  return el("div", { className: "deliver-form" }, [el("h3", { className: "wide", text: "3. Loading checklist" }), ...boxes.map((b) => el("div", { className: "wide" }, [b])), button]);
 }
 
 function deliveryForm(items) {
@@ -177,9 +224,24 @@ function deliveryForm(items) {
     el("label", { for: `d-${item}`, text: `${item} handed over` }),
     el("input", { id: `d-${item}`, type: "number", min: "0", max: String(qty), value: String(qty), inputmode: "numeric", "data-item": item }),
   ]));
+  const photoInput = el("input", { id: "d-photo", type: "file", accept: "image/*", capture: "environment" });
+  const preview = el("img", { className: "photo-preview", alt: "Delivery photo preview", hidden: "" });
+  let photoData = null;
+  photoInput.addEventListener("change", async () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    try { photoData = await shrinkImage(file); preview.src = photoData; preview.hidden = false; } catch (err) { status(err.message, "error"); }
+  });
+  const sig = signaturePad();
   const form = el("form", { className: "deliver-form", novalidate: "" }, [
     el("h3", { className: "wide", text: "3. Submit delivery report" }),
     ...fields,
+    el("div", { className: "field" }, [
+      el("label", { for: "d-code", text: "Shelter code (ask the shelter lead)" }),
+      el("input", { id: "d-code", type: "text", inputmode: "numeric", maxlength: "4", pattern: "\\d{4}", placeholder: "4 digits" }),
+    ]),
+    el("div", { className: "field wide" }, [el("label", { for: "d-photo", text: "📷 Photo of the hand-over" }), photoInput, preview]),
+    el("div", { className: "field wide" }, [el("span", { className: "label-like", text: "✍️ Recipient signature" }), sig.node]),
     el("div", { className: "field wide" }, [
       el("label", { for: "d-note", text: "Note (people served, problems, anything short)" }),
       el("input", { id: "d-note", type: "text", maxlength: "280" }),
@@ -192,14 +254,49 @@ function deliveryForm(items) {
     form.querySelectorAll("input[data-item]").forEach((input) => {
       delivered[input.dataset.item] = Math.max(0, Math.min(Number(input.max), Number.parseInt(input.value, 10) || 0));
     });
+    const code = $("d-code").value.trim();
+    if (code && !/^\d{4}$/.test(code)) { status("The shelter code is 4 digits.", "error"); return; }
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
     try {
-      await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/arrive`, { items: delivered, note: $("d-note").value.trim() });
-      status("Delivery submitted. Thank you! Any shortfall will be re-sent automatically.", "success");
+      await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/arrive`, {
+        items: delivered, note: $("d-note").value.trim(),
+        ...(code ? { code } : {}), ...(photoData ? { photo: photoData } : {}), ...(sig.value() ? { signature: sig.value() } : {}),
+      });
+      status("Delivery submitted with proof. Thank you! Any shortfall will be re-sent automatically.", "success");
       renderedKey = "";
       refreshTask();
-    } catch (err) { status(err.message, "error"); }
+    } catch (err) { status(err.message, "error"); } finally { button.disabled = false; }
   });
   return form;
+}
+
+// ------------------------------------------------------------------ wellbeing: fatigue reminder
+const shiftStart = Date.now();
+let fatigueDismissed = 0;
+function checkFatigue(stats) {
+  const hours = (Date.now() - shiftStart) / 3.6e6;
+  const tired = stats.km >= 80 || stats.deliveries >= 6 || hours >= 4;
+  const banner = $("fatigue");
+  if (!tired || Date.now() - fatigueDismissed < 30 * 60 * 1000) { banner.hidden = true; return; }
+  banner.hidden = false;
+  $("fatigue-text").textContent = `You've driven ${stats.km} km and made ${stats.deliveries} deliveries${hours >= 1 ? ` in ${hours.toFixed(1)} h` : ""}. Take a 15-minute break, drink water, and tell control you're on break.`;
+}
+
+// ------------------------------------------------------------------ offline queue
+const QUEUE_KEY = "reliefswarm.driver.outbox";
+function queued() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; } }
+function saveQueue(items) { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch { /* storage full or blocked */ } }
+async function flushQueue() {
+  const items = queued();
+  if (!items.length || !navigator.onLine) return;
+  const left = [];
+  for (const item of items) {
+    try { await call(`/api/vehicles/${encodeURIComponent(item.vehicle)}/messages`, item.body); } catch { left.push(item); }
+  }
+  saveQueue(left);
+  if (left.length < items.length) status(`Sent ${items.length - left.length} message(s) saved while offline.`, "success");
+  $("offline-count").textContent = left.length ? `${left.length} message(s) waiting for signal` : "";
 }
 
 async function sendFix(position) {
@@ -281,6 +378,12 @@ async function refreshMessages() {
 }
 
 async function sendDriverMessage(body) {
+  if (!navigator.onLine) {
+    saveQueue([...queued(), { vehicle: vehicleId(), body }]);
+    $("offline-count").textContent = `${queued().length} message(s) waiting for signal`;
+    status("No signal: message saved and will send automatically when you're back online.", "");
+    return;
+  }
   try {
     await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/messages`, body);
     status(body.quick === "breakdown" ? "Breakdown reported: your job was handed over. Stay safe." :
@@ -320,6 +423,14 @@ document.addEventListener("DOMContentLoaded", () => {
     $("driver-text").value = "";
   });
   initDriverVoice();
+  window.addEventListener("online", flushQueue);
+  setInterval(flushQueue, 15000);
+  flushQueue();
+  $("fatigue-ok").addEventListener("click", () => {
+    fatigueDismissed = Date.now();
+    $("fatigue").hidden = true;
+    sendDriverMessage({ text: "Taking a 15-minute break ☕" });
+  });
   setInterval(() => { if (!document.hidden) refreshMessages(); }, 3000);
   $("setup-form").addEventListener("submit", toggleSharing);
   $("btn-duty").addEventListener("click", toggleDuty);
