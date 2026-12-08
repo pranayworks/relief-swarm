@@ -393,3 +393,16 @@ body.comms-hidden .comms { transform: translateX(100%); opacity: 0; pointer-even
 @media (prefers-reduced-motion: reduce) {
   .panel-body, .chev, .shell, .comms { transition: none; }
 }
+/* ---------- Citizen help page ---------- */
+.help-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+.help-tab { background: var(--surface); border: 2px solid var(--border); border-radius: 12px; padding: 14px 8px; font-weight: 800; font-size: 1rem; cursor: pointer; }
+.help-tab[aria-selected="true"] { border-color: var(--accent); background: #2a1a0b; }
+.help-tab.sos { border-color: #ef4444; color: #fecaca; }
+.help-tab.sos[aria-selected="true"] { background: #3b0a0a; }
+.btn.big { padding: 16px; font-size: 1.1rem; }
+.citizen .panel h2 { margin-bottom: 10px; }
+.shelter-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.shelter-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.shelter-list li.closed { opacity: .6; }
+.stop-row { margin-top: 14px; }
+.citizen a { color: #93c5fd; }

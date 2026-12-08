@@ -174,17 +174,21 @@ class FleetAgent(Agent):
             vehicle.path = []  # driver left the planned route; replan from here
         self.report("gps", f"{vehicle.id} GPS: now at {self.world.nodes[zone_id].name}.")
 
-    def confirm_arrival(self, vehicle: Vehicle, delivered: dict[str, int] | None = None, note: str = "") -> bool:
+    def confirm_arrival(
+        self, vehicle: Vehicle, delivered: dict[str, int] | None = None, note: str = "", proof: dict | None = None
+    ) -> bool:
         """Ground team confirms arrival: loads at a supplier, or reports the hand-over at a shelter."""
         if vehicle.target is None:
             return False
         vehicle.node_id = vehicle.target
         vehicle.path = []
         vehicle.progress_km = 0.0
-        self._arrive(vehicle, delivered=delivered, note=note)
+        self._arrive(vehicle, delivered=delivered, note=note, proof=proof)
         return True
 
-    def _arrive(self, vehicle: Vehicle, *, delivered: dict[str, int] | None = None, note: str = "") -> None:
+    def _arrive(
+        self, vehicle: Vehicle, *, delivered: dict[str, int] | None = None, note: str = "", proof: dict | None = None
+    ) -> None:
         leg = self.world.legs.get(vehicle.leg_id or "")
         if leg is None:
             self.release(vehicle)
@@ -218,6 +222,11 @@ class FleetAgent(Agent):
         leg.delivered_items = actual
         leg.delivered_tick = self.world.tick
         leg.note = note.strip()[:280]
+        proof = proof or {}
+        leg.photo_id = proof.get("photo_id")
+        leg.signature_id = proof.get("signature_id")
+        if proof.get("code"):
+            leg.verified = proof["code"] == self.world.shelter_codes.get(order.destination)
         self.world.count("deliveries")
         if vehicle.amphibious:
             self.world.count("boat_deliveries")
@@ -229,6 +238,11 @@ class FleetAgent(Agent):
             report += " Shortfall re-queued."
         self.report("delivery", report)
         radio = f"Delivered {_fmt(actual)} at {dest} ({order.id})."
+        badges = [b for b, on in (("📷 photo", leg.photo_id), ("✍️ signed", leg.signature_id)) if on]
+        if leg.verified is not None:
+            badges.append("✅ code verified" if leg.verified else "⚠️ WRONG shelter code")
+        if badges:
+            radio += " " + " · ".join(badges)
         if leg.note:
             radio += f" Note: {leg.note}"
         self.world.post(vehicle.id, "Control", radio, "status")

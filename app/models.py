@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+DATA_URL_MAX = 560_000  # ~400 KB image as base64
+
 # The four essential supply categories the swarm moves around.
 ITEM_TYPES: tuple[str, ...] = ("water", "food", "medical", "blankets")
 ItemType = Literal["water", "food", "medical", "blankets"]
@@ -119,6 +121,9 @@ class Leg:
     delivered_items: dict[str, int] = field(default_factory=dict)  # what the team actually handed over
     delivered_tick: int | None = None
     note: str = ""  # ground team's delivery report
+    photo_id: str | None = None  # proof-of-delivery photo
+    signature_id: str | None = None  # recipient's signature
+    verified: bool | None = None  # shelter verification code matched (None = not given)
 
 
 @dataclass
@@ -145,6 +150,8 @@ class Emergency:
     tick: int
     acknowledged: bool = False
     mobilized: bool = False
+    photo_id: str | None = None
+    people: int = 0
 
 
 @dataclass
@@ -203,9 +210,19 @@ class HazardIn(BaseModel):
 
 
 class SosIn(BaseModel):
-    zone: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    zone: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
     people: int = Field(default=0, ge=0, le=100_000)
     message: str = Field(default="", max_length=280)
+    photo: str | None = Field(default=None, max_length=DATA_URL_MAX)
+
+
+class SafeIn(BaseModel):
+    zone: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    people: int = Field(default=1, ge=1, le=500)
 
 
 class BulkIn(BaseModel):
@@ -215,6 +232,9 @@ class BulkIn(BaseModel):
 class DeliveryIn(BaseModel):
     items: dict[ItemType, int] | None = None  # omitted = delivered exactly as loaded
     note: str = Field(default="", max_length=280)
+    photo: str | None = Field(default=None, max_length=DATA_URL_MAX)
+    signature: str | None = Field(default=None, max_length=DATA_URL_MAX)
+    code: str | None = Field(default=None, pattern=r"^\d{4}$")
 
     @field_validator("items")
     @classmethod

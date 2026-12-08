@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import sys
 import time
 from collections import defaultdict, deque
@@ -24,6 +25,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__, cities
 from app.config import Settings, settings
+from app.media import MediaError, MediaStore
 from app.models import (
     AvailabilityIn,
     BulkIn,
@@ -37,6 +39,7 @@ from app.models import (
     OrderIn,
     ParseIn,
     RoadIn,
+    SafeIn,
     SosIn,
     StockIn,
     SubscriberIn,
@@ -48,6 +51,8 @@ from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_BODY_BYTES = 8_192
+MAX_UPLOAD_BYTES = 1_300_000  # photo + signature on delivery reports and SOS
+UPLOAD_PATH = re.compile(r"^/api/(sos|vehicles/[A-Za-z0-9_-]+/arrive)$")
 AI_PATHS = frozenset(
     {"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert", "/api/city", "/api/subscribers"}
 )
@@ -139,6 +144,16 @@ def create_app(
 ) -> FastAPI:
     background: set[asyncio.Task[Any]] = set()
     sms = SmsGateway()
+    media = MediaStore()
+
+    def store_image(data_url: str | None) -> str | None:
+        if not data_url:
+            return None
+        try:
+            return media.add_data_url(data_url)
+        except MediaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     last_alert: dict[str, Any] = {}
     notifier = PhoneNotifier(app_settings)
 
@@ -207,7 +222,8 @@ def create_app(
                 length = int(request.headers.get("content-length") or 0)
             except ValueError:
                 return JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
-            if length > MAX_BODY_BYTES:
+            limit = MAX_UPLOAD_BYTES if UPLOAD_PATH.match(request.url.path) else MAX_BODY_BYTES
+            if length > limit:
                 return JSONResponse({"detail": "Request body too large."}, status_code=413)
             ip = client_ip(request)
             if not limiter.allow(ip) or (request.url.path in AI_PATHS and not ai_limiter.allow(ip)):
@@ -377,9 +393,10 @@ def create_app(
         """Ground team confirms arrival: loads at pickup, or submits the delivery report at drop-off."""
         swarm = swarm_of(request)
         body = body or DeliveryIn()
+        proof = {"photo_id": store_image(body.photo), "signature_id": store_image(body.signature), "code": body.code}
         async with swarm.lock:
             try:
-                ok = swarm.confirm_arrival(_safe_id(vehicle_id), delivered=body.items, note=body.note)
+                ok = swarm.confirm_arrival(_safe_id(vehicle_id), delivered=body.items, note=body.note, proof=proof)
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"confirmed": ok}
@@ -506,8 +523,14 @@ def create_app(
         }  # fmt: skip
 
     @app.get("/alerts", include_in_schema=False)
-    async def alerts_page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "alerts.html", headers={"Cache-Control": "no-cache"})
+    @app.get("/help", include_in_schema=False)
+    async def help_page() -> FileResponse:
+        """Citizen page: SOS, I'm safe, nearest shelters, SMS alerts."""
+        return FileResponse(STATIC_DIR / "help.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/report", include_in_schema=False)
+    async def report_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "report.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/geometry")
     async def geometry(request: Request) -> dict[str, Any]:
@@ -531,15 +554,59 @@ def create_app(
 
     @app.post("/api/sos", status_code=201)
     async def sos(body: SosIn, request: Request) -> dict[str, Any]:
-        """Anyone can raise an SOS for an area: siren in the control room + phone push."""
+        """Anyone can raise an SOS (area or GPS, optional photo): siren in the control room + phone push."""
+        swarm = swarm_of(request)
+        photo_id = store_image(body.photo)
+        async with swarm.lock:
+            try:
+                emergency = swarm.raise_sos(
+                    body.zone, body.people, body.message.strip(), lat=body.lat, lon=body.lon, photo_id=photo_id
+                )
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            zone = emergency.zone if emergency else swarm.resolve_zone(body.zone, body.lat, body.lon)
+        flush(swarm)
+        return {
+            "id": emergency.id if emergency else None,
+            "duplicate": emergency is None,
+            "zone": swarm.world.nodes[zone].name,
+        }
+
+    @app.post("/api/safe", status_code=201)
+    async def mark_safe(body: SafeIn, request: Request) -> dict[str, str]:
+        """Citizen 'I'm safe' check-in (area or GPS)."""
         swarm = swarm_of(request)
         async with swarm.lock:
             try:
-                emergency = swarm.raise_sos(body.zone, body.people, body.message.strip())
+                zone = swarm.safe_checkin(body.zone, body.lat, body.lon, body.people)
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-        flush(swarm)
-        return {"id": emergency.id if emergency else None, "duplicate": emergency is None}
+            return {"zone": swarm.world.nodes[zone].name}
+
+    @app.get("/api/shelters")
+    async def shelters(request: Request, lat: float | None = None, lon: float | None = None) -> list[dict[str, Any]]:
+        """Shelters with status and walking directions, nearest first when a location is given."""
+        if lat is not None and not (-90 <= lat <= 90) or lon is not None and not (-180 <= lon <= 180):
+            raise HTTPException(status_code=422, detail="invalid location")
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            await swarm.sync_clock()
+            return swarm.shelters_near(lat, lon)
+
+    @app.get("/api/history")
+    async def history(request: Request) -> list[dict[str, Any]]:
+        """Replay frames: vehicle positions and water levels per minute (last 12 hours of sim time)."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            return list(swarm.world.history)
+
+    @app.get("/media/{media_id}", include_in_schema=False)
+    async def get_media(media_id: str) -> Response:
+        item = media.get(_safe_id(media_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail="not found")
+        content_type, raw = item
+        return Response(raw, media_type=content_type, headers={"Cache-Control": "private, max-age=86400"})
 
     @app.post("/api/emergencies/{emergency_id}/ack", dependencies=[Depends(ops_guard)])
     async def acknowledge(emergency_id: str, request: Request) -> dict[str, str]:

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 MAX_EVENTS = 300
 MAX_MESSAGES = 400
+MAX_HISTORY = 720
 
 
 @dataclass
@@ -33,11 +34,20 @@ class World:
     messages: deque[Message] = field(default_factory=lambda: deque(maxlen=MAX_MESSAGES))
     last_heard: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of last message / GPS
     subscribers: dict[str, dict[str, str]] = field(default_factory=dict)  # phone -> {zone, language}; never public
+    shelter_codes: dict[str, str] = field(default_factory=dict)  # shelter zone -> 4-digit hand-over code
+    safe_checkins: dict[str, int] = field(default_factory=dict)  # zone -> people who reported themselves safe
+    job_started: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick its current job began
+    pinged: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of the last automatic status check
+    history: deque[dict] = field(default_factory=lambda: deque(maxlen=MAX_HISTORY))  # replay frames
     city: CityScenario | None = None
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
+        import secrets
+
+        if self.city and not self.shelter_codes:
+            self.shelter_codes = {zone: f"{secrets.randbelow(9000) + 1000}" for zone in self.city.shelters}
         self._adjacency = {node_id: [] for node_id in self.nodes}
         for edge in self.edges:
             self._adjacency[edge.a].append(edge)

@@ -22,7 +22,7 @@ from typing import Any
 from app.agents import CommanderAgent, DemandAgent, DispatchAgent, FleetAgent, RouteAgent, SupplyAgent, WeatherAgent
 from app.cities import CityScenario, hyderabad
 from app.config import Settings
-from app.data import nearest_node
+from app.data import haversine_km, nearest_node
 from app.models import (
     ITEM_TYPES,
     QUICK_REPLIES,
@@ -41,6 +41,10 @@ from app.world import World
 
 _PRIORITY = {"critical": Priority.CRITICAL, "high": Priority.HIGH, "normal": Priority.NORMAL}
 UNITS_PER_PERSON_DAY = 3  # rough relief planning figure (water + food + kit)
+WATER_PER_PERSON_DAY = 3  # units (litres) of drinking water
+FOOD_PER_PERSON_DAY = 2  # meal packets
+PING_AFTER_TICKS = 30  # automatic status check after this long without hearing from a busy team
+ESCALATE_AFTER_TICKS = 60
 GPS_SNAP_KM = 4.0  # a GPS fix further than this from every zone is out of area
 
 
@@ -111,6 +115,52 @@ class Swarm:
         self.demand.step()
         self.dispatch.step()
         self.fleet.step()
+        self._auto_ping()
+        self._record_frame()
+
+    def _auto_ping(self) -> None:
+        """Ask silent teams for a status update; escalate if they stay silent."""
+        w = self.world
+        for v in w.vehicles.values():
+            if v.phase is VehiclePhase.IDLE or not v.available:
+                continue
+            heard = max(w.last_heard.get(v.id, -1), w.job_started.get(v.id, w.tick))
+            silent = w.tick - heard
+            last_ping = w.pinged.get(v.id, -1)
+            if silent >= PING_AFTER_TICKS and last_ping < heard:
+                w.pinged[v.id] = w.tick
+                w.post(
+                    "Control",
+                    v.id,
+                    f"Auto check: no update from you for {silent} min. Tap 'Got it' if all OK.",
+                    "system",
+                )
+            elif silent >= ESCALATE_AFTER_TICKS and heard <= last_ping < heard + ESCALATE_AFTER_TICKS:
+                w.pinged[v.id] = w.tick
+                where = w.nodes[v.node_id].name
+                w.log("Swarm", "warning", f"{v.id} silent for {silent} min near {where}. Call the team.")
+                w.notify(f"No contact: {v.id}", f"{v.id} silent for {silent} min near {where}.")
+
+    def _record_frame(self) -> None:
+        """Compact snapshot of vehicles and water levels for the replay timeline."""
+        w = self.world
+        vehicles = []
+        for v in w.vehicles.values():
+            here = w.nodes[v.node_id]
+            lat, lon = here.lat, here.lon
+            if v.path:
+                edge = w.edge_between(v.node_id, v.path[0])
+                nxt = w.nodes[v.path[0]]
+                t = min(1.0, v.progress_km / edge.km) if edge and edge.km else 0.0
+                lat, lon = lat + (nxt.lat - lat) * t, lon + (nxt.lon - lon) * t
+            vehicles.append([v.id, round(lat, 5), round(lon, 5), v.phase.value])
+        w.history.append(
+            {
+                "tick": w.tick,
+                "vehicles": vehicles,
+                "hazard": {n.id: round(n.hazard, 2) for n in w.nodes.values()},
+            }
+        )
 
     def run(self, ticks: int) -> None:
         for _ in range(max(0, ticks)):
@@ -185,11 +235,13 @@ class Swarm:
         self.fleet.apply_gps(vehicle, lat, lon, zone_id)
         return zone_id
 
-    def confirm_arrival(self, vehicle_id: str, delivered: dict[str, int] | None = None, note: str = "") -> bool:
+    def confirm_arrival(
+        self, vehicle_id: str, delivered: dict[str, int] | None = None, note: str = "", proof: dict | None = None
+    ) -> bool:
         vehicle = self.world.vehicles.get(vehicle_id)
         if vehicle is None:
             raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
-        ok = self.fleet.confirm_arrival(vehicle, delivered=delivered, note=note)
+        ok = self.fleet.confirm_arrival(vehicle, delivered=delivered, note=note, proof=proof)
         if ok:
             self.dispatch.step()  # re-send any reported shortfall straight away
         return ok
@@ -203,12 +255,98 @@ class Swarm:
                 return emergency
         raise UnknownZoneError(f"unknown emergency '{emergency_id}'")
 
-    def raise_sos(self, zone: str, people: int, message: str) -> Emergency | None:
-        if zone not in self.world.nodes:
-            raise UnknownZoneError(f"unknown zone '{zone}'")
+    def resolve_zone(self, zone: str | None, lat: float | None, lon: float | None) -> str:
+        """An area id from an explicit zone or a GPS fix (nearest area within range)."""
+        if zone:
+            if zone not in self.world.nodes:
+                raise UnknownZoneError(f"unknown zone '{zone}'")
+            return zone
+        if lat is None or lon is None:
+            raise UnknownZoneError("choose an area or share your location")
+        nearest, km = nearest_node(self.world.nodes, lat, lon)
+        if km > 15:
+            raise UnknownZoneError(f"your location is {km:.0f} km from {self.city.name}")
+        return nearest
+
+    def raise_sos(
+        self, zone: str | None, people: int, message: str, *, lat: float | None = None, lon: float | None = None,
+        photo_id: str | None = None,
+    ) -> Emergency | None:  # fmt: skip
+        zone = self.resolve_zone(zone, lat, lon)
         name = self.world.nodes[zone].name
         text = f"SOS from {name}" + (f": {people} people" if people else "") + (f". {message}" if message else ".")
-        return self.world.raise_emergency(zone, "sos", text)
+        if lat is not None and lon is not None:
+            text += f" GPS {lat:.4f},{lon:.4f}."
+        emergency = self.world.raise_emergency(zone, "sos", text)
+        if emergency:
+            emergency.photo_id = photo_id
+            emergency.people = people
+        return emergency
+
+    def safe_checkin(self, zone: str | None, lat: float | None, lon: float | None, people: int) -> str:
+        zone = self.resolve_zone(zone, lat, lon)
+        self.world.safe_checkins[zone] = self.world.safe_checkins.get(zone, 0) + people
+        self.world.log("Swarm", "report", f"{people} people marked themselves safe in {self.world.nodes[zone].name}.")
+        return zone
+
+    def shelters_near(self, lat: float | None, lon: float | None) -> list[dict[str, Any]]:
+        """Open shelters, nearest first (or all shelters if no location)."""
+        rows = []
+        for zone in self.city.shelters:
+            node = self.world.nodes[zone]
+            status = (
+                "flooded: go elsewhere"
+                if node.hazard >= 0.8
+                else "open, water rising"
+                if node.hazard >= 0.5
+                else "open"
+            )
+            rows.append({
+                "zone": zone, "name": node.name, "lat": node.lat, "lon": node.lon, "status": status,
+                "km": None if lat is None or lon is None else round(haversine_km(lat, lon, node.lat, node.lon), 1),
+                "directions": f"https://www.google.com/maps/dir/?api=1&destination={node.lat},{node.lon}&travelmode=walking",
+            })  # fmt: skip
+        rows.sort(key=lambda r: (r["status"].startswith("flooded"), r["km"] if r["km"] is not None else 0, r["name"]))
+        return rows
+
+    def shelter_board(self) -> list[dict[str, Any]]:
+        """Each shelter: people, supplies received, days of water/food left, check-ins, SOS, hand-over code."""
+        w = self.world
+        delivered: dict[str, dict[str, int]] = {}
+        for order in w.orders.values():
+            bucket = delivered.setdefault(order.destination, {})
+            for item, qty in order.delivered.items():
+                bucket[item] = bucket.get(item, 0) + qty
+        open_sos = {e.zone for e in w.emergencies if not e.acknowledged}
+        rows = []
+        for zone, people in self.city.shelters.items():
+            got = delivered.get(zone, {})
+            rows.append({
+                "zone": zone, "name": w.nodes[zone].name, "people": people, "hazard": round(w.nodes[zone].hazard, 2),
+                "received": got,
+                "water_days": round(got.get("water", 0) / (people * WATER_PER_PERSON_DAY), 1) if people else None,
+                "food_days": round(got.get("food", 0) / (people * FOOD_PER_PERSON_DAY), 1) if people else None,
+                "safe": w.safe_checkins.get(zone, 0), "sos": zone in open_sos, "code": w.shelter_codes.get(zone),
+            })  # fmt: skip
+        return sorted(rows, key=lambda r: (r["water_days"] or 0, -r["hazard"]))
+
+    def restock_suggestions(self) -> list[dict[str, Any]]:
+        """Move stock from well-stocked depots to depots running low, before anyone runs out."""
+        suggestions = []
+        initial = self.supply._initial  # noqa: SLF001 - planning view of the SupplyAgent's baseline
+        for item in ITEM_TYPES:
+            depots = list(self.world.suppliers.values())
+            low = [d for d in depots if initial.get(d.id, {}).get(item, 0) and
+                   d.stock.get(item, 0) < 0.25 * initial[d.id][item]]  # fmt: skip
+            for depot in low:
+                donor = max(depots, key=lambda d: d.stock.get(item, 0) - 0.5 * initial.get(d.id, {}).get(item, 0))
+                surplus = donor.stock.get(item, 0) - int(0.5 * initial.get(donor.id, {}).get(item, 0))
+                need = int(0.5 * initial[depot.id][item]) - depot.stock.get(item, 0)
+                qty = min(surplus, need)
+                if donor is not depot and qty >= 10:
+                    suggestions.append({"item": item, "from": donor.name, "to": depot.name, "qty": qty // 10 * 10,
+                                        "left": depot.stock.get(item, 0)})  # fmt: skip
+        return suggestions
 
     def acknowledge(self, emergency_id: str) -> None:
         emergency = self._emergency(emergency_id)
@@ -616,10 +754,15 @@ class Swarm:
                     "tick": e.tick,
                     "acknowledged": e.acknowledged,
                     "mobilized": e.mobilized,
+                    "photo": f"/media/{e.photo_id}" if e.photo_id else None,
+                    "people": e.people,
                 }
                 for e in sorted(w.emergencies, key=lambda e: (e.acknowledged, -e.tick))[:20]
             ],
             "needs": self.needs_by_zone(),
+            "shelters": self.shelter_board(),
+            "restock": self.restock_suggestions(),
+            "safe_total": sum(w.safe_checkins.values()),
             "messages": [_message_dict(m) for m in list(w.messages)[-80:]],
             "fleet_board": self.fleet_board(),
             "quick_replies": QUICK_REPLIES,
@@ -675,6 +818,9 @@ class Swarm:
                 "to": w.nodes[w.orders[leg.order_id].destination].name,
                 "items": leg.delivered_items,
                 "note": leg.note,
+                "verified": leg.verified,
+                "photo": f"/media/{leg.photo_id}" if leg.photo_id else None,
+                "signature": f"/media/{leg.signature_id}" if leg.signature_id else None,
             }
             for leg in done[:limit]
         ]

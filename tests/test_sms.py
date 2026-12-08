@@ -58,7 +58,7 @@ def test_twilio_delivery(monkeypatch):
 
 def test_sms_api_and_privacy():
     with TestClient(create_app(make_settings(), live_weather=False)) as client:
-        assert "Flood SMS alerts" in client.get("/alerts").text
+        assert "Get flood alerts by SMS" in client.get("/alerts").text
         assert client.post("/api/subscribers", json={"phone": "98480 22338", "zone": "koti"}).status_code == 201
         assert client.post("/api/subscribers", json={"phone": "123", "zone": "koti"}).status_code == 422
         assert client.post("/api/subscribers", json={"phone": "9848022339", "zone": "atlantis"}).status_code == 422

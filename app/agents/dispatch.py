@@ -87,6 +87,7 @@ class DispatchAgent(Agent):
             order.legs.append(leg.id)
             order.status = OrderStatus.PENDING
             self.fleet.assign(plan.vehicle, leg.id, option.supplier.node_id, plan.to_pickup)
+            self.world.job_started[plan.vehicle.id] = self.world.tick
             self.world.post(
                 "Control",
                 plan.vehicle.id,
