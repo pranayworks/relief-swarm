@@ -111,3 +111,45 @@ def test_comms_api():
         state = client.get("/api/state").json()
         assert state["messages"][-1]["from"] == "TRK-1" and len(state["fleet_board"]) >= 1
         assert "need_help" in state["quick_replies"]
+
+
+def test_breakdown_hands_job_to_another_team(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="koti", items={"water": 80}))
+    vid = swarm.world.legs[order.legs[0]].vehicle_id
+    swarm.driver_message(vid, "", "breakdown")
+    vehicle = swarm.world.vehicles[vid]
+    assert not vehicle.available and vehicle.phase is VehiclePhase.IDLE
+    assert order.legs and all(swarm.world.legs[lid].vehicle_id != vid for lid in order.legs)  # reassigned
+    swarm.create_order(OrderIn(destination="miyapur", items={"food": 3000}))
+    assert vehicle.phase is VehiclePhase.IDLE  # off duty: never picked for new work
+    swarm.set_availability(vid, True)
+    assert vehicle.available and any("ON DUTY" in t for t in texts(swarm, vid))
+
+
+def test_low_fuel_gets_refuel_instruction(swarm):
+    swarm.driver_message("TRK-1", "", "low_fuel")
+    assert texts(swarm, "Control", "TRK-1")[-1].startswith("Refuel after this drop")
+
+
+def test_driver_task_has_navigation_details(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="charminar", items={"water": 50}))
+    vid = swarm.world.legs[order.legs[0]].vehicle_id
+    swarm.world.nodes["charminar"].water_level = 0.6
+    while not swarm.world.vehicles[vid].path:
+        swarm.step()
+    task = swarm.vehicle_task(vid)
+    assert task["next_stop"]["name"] and task["destination"]["lat"] and task["eta_min"] is not None
+    assert task["km_remaining"] > 0 and len(task["position"]) == 2
+    assert {"deliveries", "km"} <= task["stats"].keys()
+    if swarm.world.vehicles[vid].phase is VehiclePhase.TO_DROPOFF:
+        assert any(h["name"] == "Charminar" for h in task["route_hazards"])
+
+
+def test_availability_api():
+    with TestClient(create_app(make_settings(), live_weather=False)) as client:
+        assert client.post("/api/vehicles/VAN-2/availability", json={"available": False}).json() == {"available": False}
+        vans = {v["id"]: v for v in client.get("/api/state").json()["vehicles"]}
+        assert vans["VAN-2"]["available"] is False
+        assert client.post("/api/vehicles/NOPE/availability", json={"available": True}).status_code == 404

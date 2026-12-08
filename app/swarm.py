@@ -32,6 +32,7 @@ from app.models import (
     OrderIn,
     OrderStatus,
     Priority,
+    Vehicle,
     VehiclePhase,
 )
 from app.roads import RoadGeometry
@@ -40,6 +41,10 @@ from app.world import World
 _PRIORITY = {"critical": Priority.CRITICAL, "high": Priority.HIGH, "normal": Priority.NORMAL}
 UNITS_PER_PERSON_DAY = 3  # rough relief planning figure (water + food + kit)
 GPS_SNAP_KM = 4.0  # a GPS fix further than this from every zone is out of area
+
+
+def hazard_label(hazard: float) -> str:
+    return "flooded" if hazard >= 0.8 else "water rising" if hazard >= 0.5 else "forecast to flood"
 
 
 class UnknownZoneError(ValueError):
@@ -242,25 +247,47 @@ class Swarm:
         Their reserved stock goes back to the supplier and the items back onto
         the original order, which the swarm re-dispatches once teams are free.
         """
-        w = self.world
         diverted = []
-        for vehicle in w.vehicles.values():
-            leg = w.legs.get(vehicle.leg_id or "")
+        for vehicle in self.world.vehicles.values():
+            leg = self.world.legs.get(vehicle.leg_id or "")
             if vehicle.phase is not VehiclePhase.TO_PICKUP or leg is None:
                 continue
-            order = w.orders[leg.order_id]
-            if order.priority is Priority.CRITICAL:
+            if self.world.orders[leg.order_id].priority is Priority.CRITICAL:
                 continue
+            self._hand_back_job(vehicle)
+            diverted.append(vehicle.id)
+        return diverted
+
+    def _hand_back_job(self, vehicle: Vehicle) -> None:
+        """Take a vehicle off its current trip and put the goods back on the order for another team."""
+        w = self.world
+        leg = w.legs.get(vehicle.leg_id or "")
+        if leg is None:
+            self.fleet.release(vehicle)
+            return
+        order = w.orders[leg.order_id]
+        if vehicle.phase is VehiclePhase.TO_PICKUP:  # nothing loaded yet: stock returns to the depot
             supplier = w.suppliers[leg.supplier_id]
             for item, qty in leg.items.items():
                 supplier.stock[item] = supplier.stock.get(item, 0) + qty
-                order.remaining[item] = order.remaining.get(item, 0) + qty
-            order.legs.remove(leg.id)
-            order.status = OrderStatus.PENDING
-            del w.legs[leg.id]
-            self.fleet.release(vehicle)
-            diverted.append(vehicle.id)
-        return diverted
+        for item, qty in leg.items.items():
+            order.remaining[item] = order.remaining.get(item, 0) + qty
+        order.legs.remove(leg.id)
+        order.status = OrderStatus.PENDING
+        del w.legs[leg.id]
+        self.fleet.release(vehicle)
+
+    def set_availability(self, vehicle_id: str, available: bool, reason: str = "") -> None:
+        vehicle = self.world.vehicles.get(vehicle_id)
+        if vehicle is None:
+            raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
+        vehicle.available = available
+        if not available and vehicle.phase is not VehiclePhase.IDLE:
+            self._hand_back_job(vehicle)
+            reason = f"{reason} Job handed to another team.".strip()
+        state = "back ON DUTY ✅" if available else "OFF DUTY ⏸️"
+        self.world.post(vehicle_id, "Control", f"{vehicle_id} is {state}. {reason}".strip(), "status")
+        self.dispatch.step()
 
     def create_bulk(self, drafts: list[dict[str, Any]]) -> list[Order]:
         orders = []
@@ -306,6 +333,14 @@ class Swarm:
                             f"(reported by {vehicle_id}). Routes updated.", "system")  # fmt: skip
         if quick == "need_help":
             self.world.raise_emergency(vehicle.node_id, "team", f"{vehicle_id} needs help at {here}. {text}".strip())
+        if quick == "breakdown":
+            self.set_availability(vehicle_id, False, f"Broken down at {here}.")
+            self.world.notify(f"Breakdown: {vehicle_id}", f"{vehicle_id} broke down at {here}. Job reassigned.")
+        if quick == "low_fuel":
+            depot = min(self.world.suppliers.values(), key=lambda s: self.world.nodes[s.node_id].hazard)
+            self.world.post(
+                "Control", vehicle_id, f"Refuel after this drop. Nearest safe depot: {depot.name}.", "system"
+            )
         return message
 
     def vehicle_messages(self, vehicle_id: str, *, mark_seen: bool = True) -> list[dict[str, Any]]:
@@ -343,6 +378,19 @@ class Swarm:
     # ------------------------------------------------------------------ #
     # Read models
     # ------------------------------------------------------------------ #
+    def _remaining_km(self, v: Vehicle) -> float:
+        km, here = 0.0, v.node_id
+        for nxt in v.path:
+            edge = self.world.edge_between(here, nxt)
+            km += edge.km if edge else 0.0
+            here = nxt
+        return max(0.0, km - v.progress_km)
+
+    def _eta(self, v: Vehicle) -> int | None:
+        if v.target is None or (not v.path and v.node_id != v.target):
+            return None
+        return round(self._remaining_km(v) / v.km_per_tick)
+
     def vehicle_task(self, vehicle_id: str) -> dict[str, Any]:
         """What the driver app shows: current job, load and turn-by-turn zones."""
         w = self.world
@@ -358,6 +406,36 @@ class Swarm:
             "tracked": self.fleet.is_tracked(vehicle),
             "target": w.nodes[vehicle.target].name if vehicle.target else None,
             "directions": [w.nodes[n].name for n in vehicle.path],
+            "available": vehicle.available,
+            "position": list(vehicle.gps)
+            if vehicle.gps and self.fleet.is_tracked(vehicle)
+            else [w.nodes[vehicle.node_id].lat, w.nodes[vehicle.node_id].lon],
+            "next_stop": {
+                "name": w.nodes[vehicle.path[0]].name,
+                "lat": w.nodes[vehicle.path[0]].lat,
+                "lon": w.nodes[vehicle.path[0]].lon,
+            }
+            if vehicle.path
+            else None,
+            "destination": {
+                "name": w.nodes[vehicle.target].name,
+                "lat": w.nodes[vehicle.target].lat,
+                "lon": w.nodes[vehicle.target].lon,
+            }
+            if vehicle.target
+            else None,
+            "km_remaining": round(self._remaining_km(vehicle), 1),
+            "eta_min": self._eta(vehicle),
+            "route_hazards": [
+                {"name": w.nodes[n].name, "level": hazard_label(w.nodes[n].hazard)}
+                for n in vehicle.path
+                if w.nodes[n].hazard >= 0.5 or w.nodes[n].predicted_hazard >= 0.8
+            ],
+            "weather_here": self.weather.conditions.get(vehicle.node_id),
+            "stats": {
+                "deliveries": sum(1 for leg in w.legs.values() if leg.vehicle_id == vehicle.id and leg.delivered),
+                "km": round(vehicle.km_travelled, 1),
+            },
             "cut_off": bool(vehicle.target and not vehicle.path and vehicle.node_id != vehicle.target),
             "load": dict(vehicle.load),
         }
@@ -435,6 +513,8 @@ class Swarm:
                     "km_travelled": round(v.km_travelled, 1),
                     "gps": list(v.gps) if v.gps and self.fleet.is_tracked(v) else None,
                     "last_heard": w.last_heard.get(v.id),
+                    "available": v.available,
+                    "eta_min": self._eta(v),
                 }
                 for v in w.vehicles.values()
             ],

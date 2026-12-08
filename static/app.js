@@ -80,7 +80,8 @@ const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: "bg", type: "bac
 const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
 const REDUCED_MOTION = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const geo = { shapes: {}, version: -1, provider: "straight" };
-const mapState = { map: null, ready: false, offline: false, pitched: true, vehicles: new Map(), lastGps: new Map(), last: null, fitted: false };
+const mapState = { map: null, ready: false, offline: false, pitched: true, vehicles: new Map(), lastGps: new Map(), last: null, fitted: false, follow: null };
+const compassOf = (deg) => (deg === null || deg === undefined ? "" : COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]);
 const EMPTY = { type: "FeatureCollection", features: [] };
 
 function initMap() {
@@ -281,18 +282,24 @@ function drawVehicles(vehicles) {
     let entry = mapState.vehicles.get(v.id);
     if (!entry) {
       const arrow = el("span", { className: "arrow", text: "➤" });
-      const box = el("div", { className: `veh-icon veh-${v.kind}`, role: "button", tabindex: "0" }, [arrow, el("b", { text: v.id })]);
+      const label = el("b", { text: v.id });
+      const box = el("div", { className: `veh-icon veh-${v.kind}`, role: "button", tabindex: "0" }, [arrow, label]);
       box.addEventListener("click", () => selectVehicle(v.id));
       box.addEventListener("keydown", (e) => { if (e.key === "Enter") selectVehicle(v.id); });
       const marker = new maplibregl.Marker({ element: box, anchor: "left", offset: [-12, 0] }).setLngLat(lngLat).addTo(mapState.map);
-      entry = { marker, box, arrow, heading: null, frame: 0 };
+      entry = { marker, box, arrow, label, heading: null, frame: 0 };
       mapState.vehicles.set(v.id, entry);
     } else {
       animateMarker(entry, lngLat);
     }
     entry.heading = place.heading;
+    v.heading = place.heading;
     rotateArrow(entry);
+    const dir = place.heading === null ? "" : ` ➜ ${compassOf(place.heading)}`;
+    entry.label.textContent = `${v.id}${dir}${v.eta_min !== null && v.eta_min !== undefined ? ` · ${v.eta_min}′` : ""}${v.available ? "" : " · off duty"}`;
+    if (mapState.follow === v.id) mapState.map.easeTo({ center: lngLat, duration: 1500 });
     entry.box.classList.toggle("veh-idle", v.phase === "idle");
+    entry.box.classList.toggle("veh-off", !v.available);
     entry.box.classList.toggle("veh-gps", Boolean(v.gps));
     const task = v.target ? `${PHASE_TEXT[v.phase]}: ${zoneName(v.target)}` : "Idle";
     entry.box.title = `${v.id} (${v.kind}) · ${task} · ${fmtItems(v.load)}${v.gps ? " · live GPS" : ""}. Click to message.`;
@@ -525,6 +532,9 @@ const comms = { selected: null, filter: "all", lastId: null, unread: 0, quick: {
 
 function selectVehicle(id) {
   comms.selected = comms.selected === id ? null : id;
+  mapState.follow = comms.selected;
+  const entry = comms.selected && mapState.vehicles.get(comms.selected);
+  if (entry) mapState.map.flyTo({ center: entry.marker.getLngLat(), zoom: Math.max(mapState.map.getZoom(), 13.5), duration: 900 });
   $("msg-to").value = comms.selected || "all";
   $("filter-selected").textContent = comms.selected ? `Only ${comms.selected}` : "Selected";
   document.querySelectorAll(".veh-chip").forEach((chip) => chip.setAttribute("aria-pressed", String(chip.dataset.id === comms.selected)));
@@ -547,9 +557,11 @@ function renderFleetBoard(s) {
   $("fleet-chips").replaceChildren(...s.vehicles.map((v) => {
     const cut = v.target && !v.next && !v.path.length && v.zone !== v.target && !v.gps;
     const heard = v.last_heard === null || v.last_heard === undefined ? "not heard yet" : `heard ${Math.max(0, s.tick - v.last_heard)}′ ago`;
-    const task = v.target ? `${PHASE_TEXT[v.phase]} → ${zoneName(v.target)}` : `Idle at ${zoneName(v.zone)}`;
+    const dirText = v.heading !== null && v.heading !== undefined ? ` · heading ${compassOf(v.heading)}` : "";
+    const eta = v.eta_min !== null && v.eta_min !== undefined ? ` · ETA ${v.eta_min}′` : "";
+    const task = !v.available ? "⏸️ Off duty" : v.target ? `${PHASE_TEXT[v.phase]} → ${zoneName(v.target)}${dirText}${eta}` : `Idle at ${zoneName(v.zone)}`;
     const button = el("button", { type: "button", className: "veh-chip", "data-id": v.id, "aria-pressed": String(comms.selected === v.id) }, [
-      el("b", {}, [el("span", { className: `dot ${cut ? "cut" : v.phase}`, "aria-hidden": "true" }), document.createTextNode(`${v.id}${v.gps ? " 📍" : ""}`)]),
+      el("b", {}, [el("span", { className: `dot ${!v.available ? "off" : cut ? "cut" : v.phase}`, "aria-hidden": "true" }), document.createTextNode(`${v.id}${v.gps ? " 📍" : ""}${mapState.follow === v.id ? " · following" : ""}`)]),
       el("span", { className: "sub", text: task }),
       el("span", { className: "sub", text: `${zoneName(v.zone)} · ${heard}` }),
     ]);
@@ -930,7 +942,7 @@ function bindForms() {
   }));
 
   $("btn-3d").addEventListener("click", togglePitch);
-  $("btn-fit").addEventListener("click", () => fitCity());
+  $("btn-fit").addEventListener("click", () => { mapState.follow = null; fitCity(); });
   $("map-style").addEventListener("change", () => setMapStyle($("map-style").value));
 
   // Team comms

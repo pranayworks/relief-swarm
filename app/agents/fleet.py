@@ -58,7 +58,7 @@ class FleetAgent(Agent):
         # be cut off before it arrives, so boats get a head start.
         wet_destination = self.world.nodes[dropoff].hazard >= WARNING_LEVEL
         for vehicle in self.world.vehicles.values():
-            if vehicle.phase is not VehiclePhase.IDLE:
+            if vehicle.phase is not VehiclePhase.IDLE or not vehicle.available:
                 continue
             amph = vehicle.amphibious
             leg1 = self.router.shortest_path(vehicle.node_id, pickup, amphibious=amph)

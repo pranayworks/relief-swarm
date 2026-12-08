@@ -25,6 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__, cities
 from app.config import Settings, settings
 from app.models import (
+    AvailabilityIn,
     BulkIn,
     CityIn,
     DeliveryIn,
@@ -444,6 +445,17 @@ def create_app(
                 message.translation = translation
         flush(swarm)
         return {"id": message.id, "translation": message.translation}
+
+    @app.post("/api/vehicles/{vehicle_id}/availability", dependencies=[Depends(driver_guard)])
+    async def availability(vehicle_id: str, body: AvailabilityIn, request: Request) -> dict[str, bool]:
+        """Driver goes on / off duty. Off-duty vehicles get no new jobs; any current job is handed over."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                swarm.set_availability(_safe_id(vehicle_id), body.available)
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"available": body.available}
 
     @app.get("/api/geometry")
     async def geometry(request: Request) -> dict[str, Any]:

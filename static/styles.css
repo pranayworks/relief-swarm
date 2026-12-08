@@ -342,3 +342,18 @@ body.driver { min-width: 0; } /* the ground-team app stays phone-friendly */
 .chip-warn { border-color: var(--risky); color: var(--risky); }
 .chip-danger { border-color: #ef4444; color: #fca5a5; }
 #driver-msg input { flex: 1; }
+.veh-icon .arrow { width: 28px; height: 28px; line-height: 26px; font-size: 16px; font-weight: 900; }
+.veh-icon b { font-size: 11px; padding: 1px 5px; }
+.veh-off { filter: grayscale(1); opacity: .6; }
+.dot.off { background: #475569; }
+/* ---------- Driver navigation ---------- */
+.nav-main { display: flex; gap: 16px; align-items: center; margin: 6px 0 10px; }
+.nav-dial { position: relative; width: 92px; height: 92px; flex: none; border-radius: 50%; border: 3px solid var(--border);
+  background: radial-gradient(circle, #1f2b3b, #0b1016); display: grid; place-items: center; }
+.nav-n { position: absolute; top: 2px; font-size: .7rem; font-weight: 800; color: var(--blocked); }
+.nav-arrow { font-size: 44px; color: var(--accent); display: inline-block; transition: transform .4s ease; }
+.nav-head { font-size: 1.15rem; font-weight: 800; }
+.nav-sub { color: var(--muted); font-size: .85rem; }
+.nav-hazards { margin-top: 8px; background: #3b2a0a; border: 1px solid var(--risky); color: #ffe0a3; border-radius: 8px; padding: 6px 10px; font-size: .85rem; }
+.duty-on { border-color: var(--ok); color: var(--ok); }
+.duty-off { border-color: #64748b; color: #94a3b8; }

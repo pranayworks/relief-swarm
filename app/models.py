@@ -96,6 +96,7 @@ class Vehicle:
     load: dict[str, int] = field(default_factory=dict)
     leg_id: str | None = None
     km_travelled: float = 0.0
+    available: bool = True  # driver on duty (off duty / broken down vehicles get no new jobs)
     gps: tuple[float, float] | None = None  # last real GPS fix from the driver app
     gps_at: float | None = None  # time.monotonic() of that fix
 
@@ -230,6 +231,8 @@ QUICK_REPLIES: dict[str, str] = {
     "delayed": "Delayed ~15 min ⏱️",
     "road_blocked": "Road blocked ahead ⛔",
     "need_help": "Need help 🆘",
+    "low_fuel": "Low fuel ⛽",
+    "breakdown": "Vehicle breakdown 🔧",
 }
 
 
@@ -240,7 +243,14 @@ class MessageIn(BaseModel):
 
 class DriverMessageIn(BaseModel):
     text: str = Field(default="", max_length=280)
-    quick: Literal["got_it", "on_the_way", "reached", "delayed", "road_blocked", "need_help"] | None = None
+    quick: (
+        Literal["got_it", "on_the_way", "reached", "delayed", "road_blocked", "need_help", "low_fuel", "breakdown"]
+        | None
+    ) = None
+
+
+class AvailabilityIn(BaseModel):
+    available: bool
 
 
 class CityIn(BaseModel):

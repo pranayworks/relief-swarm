@@ -45,11 +45,95 @@ async function loadVehicles() {
 }
 
 let renderedKey = "";
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const nav = { bearing: null, deviceHeading: null, compass: false };
+
+function bearingTo([lat1, lon1], [lat2, lon2]) {
+  const dx = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180);
+  return ((Math.atan2(dx, lat2 - lat1) * 180) / Math.PI + 360) % 360;
+}
+
+function kmBetween([lat1, lon1], [lat2, lon2]) {
+  return Math.hypot((lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180) * 111.32, (lat2 - lat1) * 110.57);
+}
+
+function pointArrow() {
+  if (nav.bearing === null) return;
+  const relative = nav.compass && nav.deviceHeading !== null ? nav.bearing - nav.deviceHeading : nav.bearing;
+  $("nav-arrow").style.transform = `rotate(${relative - 90}deg)`;
+}
+
+function renderNav(task) {
+  const card = $("nav-card");
+  const target = task.next_stop || task.destination;
+  if (!task.job || !target || task.phase === "idle") { card.hidden = true; return; }
+  card.hidden = false;
+  const here = task.position;
+  nav.bearing = bearingTo(here, [target.lat, target.lon]);
+  pointArrow();
+  const dist = kmBetween(here, [target.lat, target.lon]);
+  const dir = COMPASS[Math.round(nav.bearing / 45) % 8];
+  $("nav-head").textContent = task.cut_off ? "Hold position: no safe road" : `Head ${dir} to ${target.name}`;
+  const finalStop = task.destination && task.destination.name !== target.name ? ` · then on to ${task.destination.name}` : "";
+  $("nav-sub").textContent = `${dist.toFixed(1)} km straight line${finalStop}`;
+  $("nav-eta").textContent = task.eta_min !== null && task.eta_min !== undefined
+    ? `ETA ${task.eta_min} min · ${task.km_remaining} km by safe road` : "";
+  const dest = task.destination;
+  $("nav-google").href = `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lon}&travelmode=driving`;
+  const hazards = $("nav-hazards");
+  hazards.hidden = !task.route_hazards.length;
+  hazards.textContent = task.route_hazards.length
+    ? `⚠️ On your route: ${task.route_hazards.map((h) => `${h.name} (${h.level})`).join(", ")}. Drive carefully.` : "";
+  const w = task.weather_here;
+  $("nav-weather").textContent = w ? `Weather here: ${w.temp_c ?? "–"}°C, rain ${w.rain_mm ?? 0} mm/h, wind ${w.wind_kmh ?? "–"} km/h` : "";
+  $("nav-stats").textContent = `Your shift: ${task.stats.deliveries} deliveries · ${task.stats.km} km`;
+}
+
+function renderDuty(available) {
+  const button = $("btn-duty");
+  button.setAttribute("aria-pressed", String(available));
+  button.textContent = available ? "🟢 On duty" : "⏸️ Off duty";
+  button.className = `btn ${available ? "duty-on" : "duty-off"}`;
+}
+
+async function toggleDuty() {
+  const goingOff = $("btn-duty").getAttribute("aria-pressed") === "true";
+  if (goingOff && !window.confirm("Go off duty? Any current job will be handed to another team.")) return;
+  try {
+    const res = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/availability`, { available: !goingOff });
+    renderDuty(res.available);
+    status(res.available ? "You're on duty: new jobs will come to you." : "You're off duty. Tap again when you're back.", "success");
+    renderedKey = "";
+    refreshTask();
+    refreshMessages();
+  } catch (err) { status(err.message, "error"); }
+}
+
+function toggleCompass() {
+  const button = $("btn-compass");
+  nav.compass = !nav.compass;
+  button.setAttribute("aria-pressed", String(nav.compass));
+  if (nav.compass) {
+    const start = () => window.addEventListener("deviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation", (e) => {
+      const heading = e.webkitCompassHeading ?? (e.alpha !== null ? 360 - e.alpha : null);
+      if (heading !== null) { nav.deviceHeading = heading; pointArrow(); }
+    });
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      DeviceOrientationEvent.requestPermission().then((r) => { if (r === "granted") start(); }).catch(() => {});
+    } else { start(); }
+    status("Compass mode: the arrow turns with your phone. Point the top of the phone ahead.", "success");
+  } else {
+    nav.deviceHeading = null;
+    pointArrow();
+  }
+}
 
 async function refreshTask() {
   if (!vehicleId()) return;
   try {
     const task = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}`);
+    renderNav(task);
+    renderDuty(task.available);
     const key = task.job ? `${task.job.order}|${task.phase}|${JSON.stringify(task.job.items)}` : `idle|${task.id}`;
     const route = task.cut_off
       ? "No safe road right now (flooding ahead). Hold position; you will be rerouted automatically."
@@ -191,14 +275,16 @@ async function refreshMessages() {
       return el("li", { className: `msg kind-${m.kind}${mine ? " from-control" : ""}` }, parts);
     }));
     feed.scrollTop = feed.scrollHeight;
-    if (incoming) { navigator.vibrate?.([200, 100, 200]); refreshTask(); }
+    if (incoming) navigator.vibrate?.([200, 100, 200]);
+    refreshTask(); // keep the job card and navigation in step with the conversation
   } catch { /* retry on next poll */ }
 }
 
 async function sendDriverMessage(body) {
   try {
     await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/messages`, body);
-    status(body.quick === "need_help" ? "Help request sent: control has been alerted." :
+    status(body.quick === "breakdown" ? "Breakdown reported: your job was handed over. Stay safe." :
+      body.quick === "need_help" ? "Help request sent: control has been alerted." :
       body.quick === "road_blocked" ? "Road reported blocked: everyone is being rerouted." : "Message sent.", "success");
     refreshMessages();
     refreshTask();
@@ -222,6 +308,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("#quick .chip-btn").forEach((chip) => chip.addEventListener("click", () => {
     const quick = chip.dataset.quick;
     if (quick === "need_help" && !window.confirm("Send a HELP alert to the control room?")) return;
+    if (quick === "breakdown" && !window.confirm("Report a breakdown? Your job will be handed to another team.")) return;
     sendDriverMessage({ quick, text: $("driver-text").value.trim() });
     $("driver-text").value = "";
   }));
@@ -235,6 +322,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initDriverVoice();
   setInterval(() => { if (!document.hidden) refreshMessages(); }, 3000);
   $("setup-form").addEventListener("submit", toggleSharing);
+  $("btn-duty").addEventListener("click", toggleDuty);
+  $("btn-compass").addEventListener("click", toggleCompass);
   $("btn-arrive").addEventListener("click", confirmArrival);
   $("vehicle").addEventListener("change", () => { renderedKey = ""; lastMessageId = null; refreshTask(); refreshMessages(); });
   loadVehicles().catch((err) => status(err.message, "error"));

@@ -30,11 +30,31 @@
         <label for="code">Access code <span class="muted">(if your control room set one)</span></label>
         <input id="code" name="code" type="password" autocomplete="off" maxlength="64">
         <div class="row">
+          <button type="button" id="btn-duty" class="btn duty-on" aria-pressed="true">🟢 On duty</button>
           <button type="submit" id="btn-share" class="btn btn-primary" aria-pressed="false">Start sharing GPS</button>
           <button type="button" id="btn-arrive" class="btn" hidden>Confirm pickup</button>
         </div>
       </form>
       <p id="gps-status" class="form-status" role="status" aria-live="polite">Location is not being shared.</p>
+    </section>
+
+    <section class="panel nav-card" aria-labelledby="nav-title" id="nav-card" hidden>
+      <h2 id="nav-title">Navigate</h2>
+      <div class="nav-main">
+        <div class="nav-dial" aria-hidden="true"><span class="nav-n">N</span><span id="nav-arrow" class="nav-arrow">➤</span></div>
+        <div>
+          <p class="nav-head" id="nav-head">–</p>
+          <p class="nav-sub" id="nav-sub"></p>
+          <p class="nav-sub" id="nav-eta"></p>
+        </div>
+      </div>
+      <div class="row">
+        <a id="nav-google" class="btn btn-primary" target="_blank" rel="noopener">🧭 Open in Google Maps</a>
+        <button type="button" id="btn-compass" class="btn" aria-pressed="false">Compass mode</button>
+      </div>
+      <div id="nav-hazards" class="nav-hazards" role="alert" hidden></div>
+      <p class="nav-sub" id="nav-weather"></p>
+      <p class="nav-sub" id="nav-stats"></p>
     </section>
 
     <section class="panel" aria-labelledby="job-title">
@@ -50,6 +70,8 @@
         <button type="button" class="chip-btn" data-quick="reached">Reached ✅</button>
         <button type="button" class="chip-btn" data-quick="delayed">Delayed ⏱️</button>
         <button type="button" class="chip-btn chip-warn" data-quick="road_blocked">Road blocked ⛔</button>
+        <button type="button" class="chip-btn" data-quick="low_fuel">Low fuel ⛽</button>
+        <button type="button" class="chip-btn chip-warn" data-quick="breakdown">Breakdown 🔧</button>
         <button type="button" class="chip-btn chip-danger" data-quick="need_help">Need help 🆘</button>
       </div>
       <ol id="driver-feed" class="feed driver-feed" aria-live="polite" aria-label="Messages, newest at the bottom"></ol>
