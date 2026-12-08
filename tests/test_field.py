@@ -109,7 +109,7 @@ def test_history_frames_for_replay(swarm):
     swarm.run(5)
     frames = list(swarm.world.history)
     assert [f["tick"] for f in frames] == [1, 2, 3, 4, 5]
-    assert len(frames[0]["vehicles"]) == 7 and "koti" in frames[0]["hazard"]
+    assert len(frames[0]["vehicles"]) == 9 and "koti" in frames[0]["hazard"]
 
 
 def test_field_api():

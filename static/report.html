@@ -14,7 +14,11 @@
         <h1>ReliefSwarm shift report</h1>
         <p id="r-meta">Loading…</p>
       </div>
-      <button type="button" id="print" class="no-print">🖨️ Print / Save as PDF</button>
+      <div class="no-print r-actions">
+        <button type="button" id="print">Print / Save as PDF</button>
+        <a class="r-btn" href="/api/report?format=csv" download>Download Excel (CSV)</a>
+        <a class="r-btn" href="/api/report?format=json" download>Download JSON</a>
+      </div>
     </header>
     <section><h2>Summary</h2><dl id="r-summary" class="r-grid"></dl></section>
     <section><h2>Weather</h2><p id="r-weather"></p></section>

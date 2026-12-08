@@ -319,6 +319,8 @@ async def build_city(query: str, client: httpx.AsyncClient | None = None, countr
         ("VAN-2", VehicleKind.VAN, 150, 0.8, depots[0]),
         ("BOAT-1", VehicleKind.BOAT, 120, 0.4, by_risk[0]),
         ("BOAT-2", VehicleKind.BOAT, 120, 0.4, by_risk[1]),
+        ("DRN-1", VehicleKind.DRONE, 40, 1.5, depots[1 % len(depots)]),
+        ("DRN-2", VehicleKind.DRONE, 40, 1.5, depots[2 % len(depots)]),
     ]
     shelters = {zone: 600 for zone in by_risk[: min(9, max(3, len(by_risk) // 2))]}
     region, country = place.get("admin1", ""), place.get("country", "")

@@ -3,7 +3,7 @@
 Uses Dijkstra over the road graph. Road vehicles cannot enter a zone whose
 hazard is at or above ``FLOOD_LEVEL`` and pay a risk penalty on wet roads;
 amphibious boats may cross flooded zones. Manually blocked roads (collapsed
-bridge, landslide) are closed to everyone.
+bridge, landslide) are closed to everything except cargo drones, which fly over.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ class RouteAgent(Agent):
             return "risky"
         return "open"
 
-    def shortest_path(self, src: str, dst: str, *, amphibious: bool = False) -> Route | None:
+    def shortest_path(self, src: str, dst: str, *, amphibious: bool = False, airborne: bool = False) -> Route | None:
         """Lowest-risk-weighted route from ``src`` to ``dst``, or None if cut off."""
         if src == dst:
             return Route(path=[src], km=0.0, cost=0.0)
@@ -62,7 +62,7 @@ class RouteAgent(Agent):
                 continue
             for edge in self.world.neighbours(node):
                 nxt = edge.other(node)
-                if not self.can_enter(edge, nxt, amphibious):
+                if not self.can_enter(edge, nxt, amphibious, airborne):
                     continue
                 new_cost = cost + self.edge_cost(edge, amphibious)
                 if new_cost < best.get(nxt, float("inf")):
@@ -80,8 +80,10 @@ class RouteAgent(Agent):
         path.reverse()
         return Route(path=path, km=round(km, 2), cost=round(best[dst], 2))
 
-    def can_enter(self, edge: Edge, entering: str, amphibious: bool) -> bool:
-        """Whether a vehicle may drive along ``edge`` into node ``entering``."""
+    def can_enter(self, edge: Edge, entering: str, amphibious: bool, airborne: bool = False) -> bool:
+        """Whether a vehicle may travel along ``edge`` into node ``entering``."""
+        if airborne:
+            return True
         if edge.manually_blocked:
             return False
         if amphibious:

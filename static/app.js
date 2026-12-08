@@ -87,7 +87,7 @@ function setStatus(message, kind = "") {
 // ------------------------------------------------------------------ 3D map (MapLibre GL + OpenFreeMap)
 const STYLE_BASE = "https://tiles.openfreemap.org/styles/";
 const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#0a141f" } }] };
-const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
+const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff", drone: "#c084fc" };
 const REDUCED_MOTION = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const geo = { shapes: {}, version: -1, provider: "straight" };
 const mapState = { map: null, ready: false, offline: false, pitched: true, vehicles: new Map(), lastGps: new Map(), last: null, fitted: false, follow: null };
@@ -564,7 +564,7 @@ function renderMetrics(s) {
   set("m-people", m.people_supplied.toLocaleString());
   set("m-forecast", m.forecast_flood_zones);
   set("m-pre", m.pre_positioned);
-  set("m-boat", m.boat_deliveries);
+  set("m-boat", `${m.boat_deliveries} · ${m.drone_deliveries ?? 0}`);
   set("m-gps", m.vehicles_gps);
   set("m-reroutes", m.reroutes);
   const ai = $("ai-status");
@@ -719,7 +719,7 @@ function selectVehicle(id) {
 
 function renderFleetBoard(s) {
   $("fleet-areas").replaceChildren(...s.fleet_board.map((row) => {
-    const kinds = ["truck", "van", "boat"].filter((k) => row[k]);
+    const kinds = ["truck", "van", "boat", "drone"].filter((k) => row[k]);
     return el("li", { title: row.vehicles.join(", ") }, [
       el("span", { className: "fa-name", text: row.name }),
       ...kinds.flatMap((k) => [icon(k, "ic ic-sm"), el("b", { text: String(row[k]) })]),

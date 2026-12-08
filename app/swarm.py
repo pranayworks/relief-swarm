@@ -26,6 +26,8 @@ from app.data import haversine_km, nearest_node
 from app.models import (
     ITEM_TYPES,
     QUICK_REPLIES,
+    SOS_NEEDS,
+    URGENT_NEEDS,
     Emergency,
     Message,
     Order,
@@ -270,18 +272,42 @@ class Swarm:
 
     def raise_sos(
         self, zone: str | None, people: int, message: str, *, lat: float | None = None, lon: float | None = None,
-        photo_id: str | None = None,
+        photo_id: str | None = None, needs: list[str] | None = None,
     ) -> Emergency | None:  # fmt: skip
         zone = self.resolve_zone(zone, lat, lon)
         name = self.world.nodes[zone].name
+        needs = list(dict.fromkeys(needs or []))
         text = f"SOS from {name}" + (f": {people} people" if people else "") + (f". {message}" if message else ".")
+        if needs:
+            text += " Needs: " + ", ".join(SOS_NEEDS[n][0] for n in needs) + "."
         if lat is not None and lon is not None:
             text += f" GPS {lat:.4f},{lon:.4f}."
         emergency = self.world.raise_emergency(zone, "sos", text)
         if emergency:
             emergency.photo_id = photo_id
             emergency.people = people
+        if needs:
+            self.order_for_needs(zone, max(1, people), needs)
         return emergency
+
+    def order_for_needs(self, zone: str, people: int, needs: list[str]) -> Order | None:
+        """Turn a citizen's ticked needs into a relief order, dispatched at once.
+
+        Small medical loads go by drone when the area is cut off, so insulin or
+        baby milk does not wait for the water to drop.
+        """
+        items: dict[str, int] = {}
+        for need in needs:
+            for item, per_person in SOS_NEEDS[need][1].items():
+                items[item] = items.get(item, 0) + max(1, round(per_person * min(people, 200)))
+        if not items:
+            return None
+        priority = "critical" if URGENT_NEEDS & set(needs) else "high"
+        labels = ", ".join(SOS_NEEDS[n][0] for n in needs)
+        req = OrderIn(destination=zone, items=items, priority=priority, notes=f"Citizen SOS: {labels}"[:280])
+        order = self.create_order(req)
+        self.world.log("Swarm", "dispatch", f"SOS needs in {self.world.nodes[zone].name} turned into {order.id}.")
+        return order
 
     def safe_checkin(self, zone: str | None, lat: float | None, lon: float | None, people: int) -> str:
         zone = self.resolve_zone(zone, lat, lon)
@@ -496,8 +522,8 @@ class Swarm:
         """Which vehicles are in which area right now."""
         board: dict[str, dict[str, Any]] = {}
         for v in self.world.vehicles.values():
-            row = board.setdefault(v.node_id, {"zone": v.node_id, "name": self.world.nodes[v.node_id].name,
-                                               "truck": 0, "van": 0, "boat": 0, "vehicles": []})  # fmt: skip
+            blank = {"zone": v.node_id, "name": self.world.nodes[v.node_id].name, "vehicles": []}
+            row = board.setdefault(v.node_id, blank | {"truck": 0, "van": 0, "boat": 0, "drone": 0})
             row[v.kind.value] += 1
             row["vehicles"].append(v.id)
         return sorted(board.values(), key=lambda r: (-len(r["vehicles"]), r["name"]))
@@ -732,6 +758,7 @@ class Swarm:
                 "forecast_flood_zones": sum(1 for n in w.nodes.values() if n.hazard < 0.8 <= n.predicted_hazard),
                 "reroutes": w.counters.get("reroutes", 0),
                 "boat_deliveries": w.counters.get("boat_deliveries", 0),
+                "drone_deliveries": w.counters.get("drone_deliveries", 0),
                 "pre_positioned": w.counters.get("pre_positioned", 0),
                 "vehicles_busy": sum(1 for v in w.vehicles.values() if v.phase is not VehiclePhase.IDLE),
                 "vehicles_gps": sum(1 for v in w.vehicles.values() if self.fleet.is_tracked(v)),

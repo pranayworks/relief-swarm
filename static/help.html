@@ -28,6 +28,12 @@
 
     <section id="pane-sos" role="tabpanel" aria-labelledby="tab-sos" class="panel">
       <h2>Send an SOS to the rescue control room</h2>
+      <ul class="helplines" aria-label="Emergency helplines">
+        <li><a href="tel:112"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg> 112 Emergency</a></li>
+        <li><a href="tel:108"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg> 108 Ambulance</a></li>
+        <li><a href="tel:101"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#flame"/></svg> 101 Fire &amp; rescue</a></li>
+        <li><a href="tel:1070"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#siren"/></svg> 1070 Disaster control room</a></li>
+      </ul>
       <form id="sos" class="stack" novalidate>
         <button type="button" class="btn" id="sos-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Use my location</button>
         <p class="hint" id="sos-where">Or choose your area:</p>
@@ -35,6 +41,21 @@
         <select id="sos-zone"></select>
         <label for="sos-people">How many people need help?</label>
         <input id="sos-people" type="number" min="1" max="1000" value="1" inputmode="numeric">
+        <fieldset class="needs">
+          <legend>What do you need? Tick all that apply</legend>
+          <label class="need"><input type="checkbox" name="need" value="drinking_water"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#droplet"/></svg><span>Drinking water</span></label>
+          <label class="need"><input type="checkbox" name="need" value="food"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#package"/></svg><span>Food</span></label>
+          <label class="need"><input type="checkbox" name="need" value="medicine"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg><span>Regular medicines</span></label>
+          <label class="need"><input type="checkbox" name="need" value="insulin"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg><span>Insulin / cold-chain medicine</span></label>
+          <label class="need"><input type="checkbox" name="need" value="baby_food"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg><span>Baby food & milk</span></label>
+          <label class="need"><input type="checkbox" name="need" value="sanitary"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg><span>Sanitary pads & hygiene kits</span></label>
+          <label class="need"><input type="checkbox" name="need" value="blankets"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#home"/></svg><span>Dry clothes & blankets</span></label>
+          <label class="need"><input type="checkbox" name="need" value="elderly"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Elderly or disabled person needs evacuation</span></label>
+          <label class="need"><input type="checkbox" name="need" value="pregnant"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg><span>Pregnant woman needs care</span></label>
+          <label class="need"><input type="checkbox" name="need" value="injured"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg><span>Injured person</span></label>
+          <label class="need"><input type="checkbox" name="need" value="pets"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#paw"/></svg><span>Pets or livestock stranded</span></label>
+          <label class="need"><input type="checkbox" name="need" value="power"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#battery"/></svg><span>Phone charging / power bank</span></label>
+        </fieldset>
         <label for="sos-text">What's happening? (any language)</label>
         <input id="sos-text" type="text" maxlength="280" placeholder="e.g. water entering house, elderly person, no food">
         <label for="sos-photo">Photo (optional)</label>

@@ -31,6 +31,7 @@
       <li><a class="nav-item" href="/driver" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg><span>Driver app</span></a></li>
       <li><a class="nav-item" href="/help" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Citizen help page</span></a></li>
       <li><a class="nav-item" href="/report" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#file"/></svg><span>Shift report</span></a></li>
+      <li><a class="nav-item" href="/api/report?format=json" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#download"/></svg><span>Report data (JSON)</span></a></li>
     </ul>
     <div class="sidebar-foot">
       <button type="button" id="btn-theme" class="nav-item" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#moon"/></svg><span>Dark mode</span></button>
@@ -56,6 +57,7 @@
       <div class="chip"><dt>Live weather</dt><dd id="weather-status">…</dd></div>
     </dl>
     <div class="top-actions">
+      <a id="btn-download" class="btn btn-primary" href="/api/report?format=csv" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#download"/></svg><span>Download report</span></a>
       <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Enable siren</span></button>
       <button type="button" id="btn-sitrep" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>Situation report</span></button>
       <button type="button" id="btn-alert" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Public alert</span></button>
@@ -174,7 +176,7 @@
       <div class="metric"><span class="metric-value" id="m-people">0</span><span class="metric-label">People supplied (est.)</span></div>
       <div class="metric"><span class="metric-value" id="m-forecast">0</span><span class="metric-label">Zones forecast to flood</span></div>
       <div class="metric"><span class="metric-value" id="m-pre">0</span><span class="metric-label">Pre-positioned orders</span></div>
-      <div class="metric"><span class="metric-value" id="m-boat">0</span><span class="metric-label">Boat deliveries</span></div>
+      <div class="metric"><span class="metric-value" id="m-boat">0</span><span class="metric-label">Boat · drone deliveries</span></div>
       <div class="metric"><span class="metric-value" id="m-gps">0</span><span class="metric-label">Vehicles on live GPS</span></div>
       <div class="metric"><span class="metric-value" id="m-reroutes">0</span><span class="metric-label">Reroutes around hazards</span></div>
       </div>

@@ -134,6 +134,9 @@ _VEHICLES: list[tuple[str, VehicleKind, int, float, str]] = [
     ("VAN-2", VehicleKind.VAN, 150, 0.8, "ameerpet"),
     ("BOAT-1", VehicleKind.BOAT, 120, 0.4, "khairatabad"),  # DRF boats at Hussain Sagar
     ("BOAT-2", VehicleKind.BOAT, 120, 0.4, "malakpet"),
+    # Cargo drones: 40 units (medicine, baby food, ORS), 1.5 km/min, fly over floods.
+    ("DRN-1", VehicleKind.DRONE, 40, 1.5, "secunderabad"),
+    ("DRN-2", VehicleKind.DRONE, 40, 1.5, "lb_nagar"),
 ]
 
 # Relief shelters and estimated displaced people (drives automatic orders).

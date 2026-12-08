@@ -64,6 +64,8 @@ def test_cut_off_destination_is_blocked_then_recovers(swarm):
 
 def test_boat_is_used_for_flooded_destination(swarm):
     _calm(swarm)
+    for drone in ("DRN-1", "DRN-2"):
+        swarm.world.vehicles[drone].available = False  # test the boat path on its own
     swarm.world.nodes["malakpet"].water_level = 1.0
     order = swarm.create_order(OrderIn(destination="malakpet", items={"medical": 60}, priority="critical"))
     leg = swarm.world.legs[order.legs[0]]
@@ -86,3 +88,32 @@ def test_vehicle_reroutes_when_road_closes(swarm):
     swarm.run(200)
     assert order.status is OrderStatus.DELIVERED
     assert any(e.kind == "reroute" and vehicle.id in e.message for e in swarm.world.events)
+
+
+def test_drone_flies_small_urgent_load_into_flooded_area(swarm):
+    _calm(swarm)
+    swarm.world.nodes["malakpet"].water_level = 1.0
+    order = swarm.create_order(OrderIn(destination="malakpet", items={"medical": 30}, priority="critical"))
+    vehicle = swarm.world.vehicles[swarm.world.legs[order.legs[0]].vehicle_id]
+    assert vehicle.airborne and vehicle.capacity == 40
+    swarm.weather.step = lambda: None
+    swarm.run(120)
+    assert order.status is OrderStatus.DELIVERED
+    assert swarm.world.counters["drone_deliveries"] >= 1
+
+
+def test_drone_route_ignores_blocked_roads_but_trucks_do_not(swarm):
+    _calm(swarm)
+    for edge in swarm.world.neighbours("malakpet"):
+        edge.manually_blocked = True
+    assert swarm.router.shortest_path("koti", "malakpet") is None
+    assert swarm.router.shortest_path("koti", "malakpet", amphibious=True) is None
+    flight = swarm.router.shortest_path("koti", "malakpet", amphibious=True, airborne=True)
+    assert flight is not None and flight.path[-1] == "malakpet"
+
+
+def test_big_loads_still_go_by_road(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="ameerpet", items={"water": 300}, priority="normal"))
+    kinds = {swarm.world.vehicles[swarm.world.legs[leg].vehicle_id].kind.value for leg in order.legs}
+    assert "drone" not in kinds

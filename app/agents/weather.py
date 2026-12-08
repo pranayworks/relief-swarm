@@ -214,7 +214,9 @@ class WeatherAgent(Agent):
         name, after = node.name, node.hazard
         if before < FLOOD_LEVEL <= after:
             self.report("alert", f"{name} is FLOODED (hazard {after:.2f}). Roads closed to trucks.")
-            self.world.raise_emergency(node.id, "flood", f"{name} is flooded. Roads closed to trucks; boats required.")
+            self.world.raise_emergency(
+                node.id, "flood", f"{name} is flooded. Roads closed to trucks; boats and drones take over."
+            )
         elif before < WARNING_LEVEL <= after:
             self.report("warning", f"{name} water rising (hazard {after:.2f}). Routes marked risky.")
         elif after < WARNING_LEVEL <= before:

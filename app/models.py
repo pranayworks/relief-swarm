@@ -34,6 +34,7 @@ class VehicleKind(StrEnum):
     TRUCK = "truck"
     VAN = "van"
     BOAT = "boat"  # amphibious rescue boat: can cross flooded zones
+    DRONE = "drone"  # cargo drone: flies over floods and blocked roads, small payload
 
 
 class VehiclePhase(StrEnum):
@@ -104,7 +105,13 @@ class Vehicle:
 
     @property
     def amphibious(self) -> bool:
-        return self.kind is VehicleKind.BOAT
+        """Can cross flooded zones (boats sail, drones fly over)."""
+        return self.kind in (VehicleKind.BOAT, VehicleKind.DRONE)
+
+    @property
+    def airborne(self) -> bool:
+        """Drones also fly over manually blocked roads (collapsed bridges)."""
+        return self.kind is VehicleKind.DRONE
 
 
 @dataclass
@@ -209,7 +216,31 @@ class HazardIn(BaseModel):
     severity: float = Field(ge=0.0, le=1.0)
 
 
+# What people stranded by floods actually ask for (lessons from Chennai 2015,
+# Kerala 2018, Hyderabad 2020): each maps to relief items per person.
+SOS_NEEDS: dict[str, tuple[str, dict[str, float]]] = {
+    "drinking_water": ("Drinking water", {"water": 3}),
+    "food": ("Food", {"food": 2}),
+    "medicine": ("Regular medicines", {"medical": 1}),
+    "insulin": ("Insulin / cold-chain medicine", {"medical": 1}),
+    "baby_food": ("Baby food & milk", {"food": 1}),
+    "sanitary": ("Sanitary pads & hygiene kits", {"medical": 1}),
+    "blankets": ("Dry clothes & blankets", {"blankets": 1}),
+    "elderly": ("Elderly or disabled person needs evacuation", {}),
+    "pregnant": ("Pregnant woman needs care", {"medical": 1}),
+    "injured": ("Injured person", {"medical": 2}),
+    "pets": ("Pets or livestock stranded", {"food": 1}),
+    "power": ("Phone charging / power bank", {}),
+}
+URGENT_NEEDS = {"insulin", "elderly", "pregnant", "injured"}
+SosNeed = Literal[
+    "drinking_water", "food", "medicine", "insulin", "baby_food", "sanitary",
+    "blankets", "elderly", "pregnant", "injured", "pets", "power",
+]  # fmt: skip
+
+
 class SosIn(BaseModel):
+    needs: list[SosNeed] = Field(default_factory=list, max_length=12)
     zone: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
     lat: float | None = Field(default=None, ge=-90, le=90)
     lon: float | None = Field(default=None, ge=-180, le=180)

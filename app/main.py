@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
@@ -46,6 +46,7 @@ from app.models import (
     UnsubscribeIn,
 )
 from app.notify import PhoneNotifier
+from app.report import build_report, report_csv
 from app.sms import SmsGateway
 from app.swarm import Swarm, UnknownZoneError
 
@@ -562,7 +563,13 @@ def create_app(
         async with swarm.lock:
             try:
                 emergency = swarm.raise_sos(
-                    body.zone, body.people, body.message.strip(), lat=body.lat, lon=body.lon, photo_id=photo_id
+                    body.zone,
+                    body.people,
+                    body.message.strip(),
+                    lat=body.lat,
+                    lon=body.lon,
+                    photo_id=photo_id,
+                    needs=list(body.needs),
                 )
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -601,6 +608,18 @@ def create_app(
         swarm = swarm_of(request)
         async with swarm.lock:
             return list(swarm.world.history)
+
+    @app.get("/api/report")
+    async def download_report(request: Request, format: Literal["csv", "json"] = "csv") -> Response:
+        """Download the shift report as CSV (Excel / Google Sheets) or JSON."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            report = build_report(swarm.snapshot())
+        stamp = f"{swarm.city.key}-minute-{report['minute']}"
+        headers = {"Content-Disposition": f'attachment; filename="reliefswarm-report-{stamp}.{format}"'}
+        if format == "json":
+            return JSONResponse(report, headers=headers)
+        return Response(report_csv(report), media_type="text/csv; charset=utf-8", headers=headers)
 
     @app.get("/media/{media_id}", include_in_schema=False)
     async def get_media(media_id: str) -> Response:

@@ -60,11 +60,11 @@ class FleetAgent(Agent):
         for vehicle in self.world.vehicles.values():
             if vehicle.phase is not VehiclePhase.IDLE or not vehicle.available:
                 continue
-            amph = vehicle.amphibious
-            leg1 = self.router.shortest_path(vehicle.node_id, pickup, amphibious=amph)
+            amph, air = vehicle.amphibious, vehicle.airborne
+            leg1 = self.router.shortest_path(vehicle.node_id, pickup, amphibious=amph, airborne=air)
             if leg1 is None:
                 continue
-            leg2 = self.router.shortest_path(pickup, dropoff, amphibious=amph)
+            leg2 = self.router.shortest_path(pickup, dropoff, amphibious=amph, airborne=air)
             if leg2 is None:
                 continue
             eta = (leg1.km + leg2.km) / vehicle.km_per_tick
@@ -121,7 +121,9 @@ class FleetAgent(Agent):
             if edge is None:  # defensive: corrupt path, replan from scratch
                 vehicle.path = []
                 continue
-            if vehicle.progress_km == 0.0 and not self.router.can_enter(edge, nxt, vehicle.amphibious):
+            if vehicle.progress_km == 0.0 and not self.router.can_enter(
+                edge, nxt, vehicle.amphibious, vehicle.airborne
+            ):
                 if not self._replan(vehicle):
                     return
                 continue
@@ -139,7 +141,9 @@ class FleetAgent(Agent):
 
     def _replan(self, vehicle: Vehicle) -> bool:
         assert vehicle.target is not None
-        route = self.router.shortest_path(vehicle.node_id, vehicle.target, amphibious=vehicle.amphibious)
+        route = self.router.shortest_path(
+            vehicle.node_id, vehicle.target, amphibious=vehicle.amphibious, airborne=vehicle.airborne
+        )
         target_name = self.world.nodes[vehicle.target].name
         if route is None:
             if vehicle.id not in self._stuck:
@@ -199,7 +203,9 @@ class FleetAgent(Agent):
             vehicle.load = dict(leg.items)
             vehicle.phase = VehiclePhase.TO_DROPOFF
             vehicle.target = order.destination
-            route = self.router.shortest_path(vehicle.node_id, order.destination, amphibious=vehicle.amphibious)
+            route = self.router.shortest_path(
+                vehicle.node_id, order.destination, amphibious=vehicle.amphibious, airborne=vehicle.airborne
+            )
             vehicle.path = route.path[1:] if route else []  # empty: replanned (or held) next tick
             self.report("pickup", f"{vehicle.id} loaded {_fmt(leg.items)} at {supplier.name}.")
             dest_name = self.world.nodes[order.destination].name
@@ -228,7 +234,9 @@ class FleetAgent(Agent):
         if proof.get("code"):
             leg.verified = proof["code"] == self.world.shelter_codes.get(order.destination)
         self.world.count("deliveries")
-        if vehicle.amphibious:
+        if vehicle.airborne:
+            self.world.count("drone_deliveries")
+        elif vehicle.amphibious:
             self.world.count("boat_deliveries")
         dest = self.world.nodes[order.destination].name
         report = f"{vehicle.id} delivered {_fmt(actual)} to {dest} for {order.id}."

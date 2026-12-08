@@ -60,6 +60,12 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 | Collaborative network of AI agents | Agents message each other (`DispatchAgent → FleetAgent: …`), shown live in the activity feed |
 | AI-powered | **CommanderAgent (Gemini)**: multilingual order parsing with structured output, situation reports, trilingual public alerts |
 
+## New: drones, citizen needs, downloadable reports
+
+- **Cargo drones (DRN-1, DRN-2):** 40-unit payload, 1.5 km/min, fly over flooded areas *and* collapsed roads. The Fleet agent picks a drone automatically for small urgent loads (insulin, baby milk, first aid) into cut-off areas; big loads still go by truck or boat.
+- **Citizen needs from real floods (Chennai 2015, Kerala 2018, Hyderabad 2020):** the help page lets people tick drinking water, food, regular medicines, insulin/cold-chain medicine, baby food, sanitary/hygiene kits, blankets, elderly/disabled evacuation, pregnancy care, injuries, pets/livestock and phone charging. Ticked needs become a relief order at once (critical for insulin, injuries, pregnancy, elderly). One-tap helplines: 112, 108, 101, 1070.
+- **Download report:** one button in the top bar downloads the shift report as CSV (opens in Excel / Google Sheets); JSON is in the sidebar and on the printable report page (`GET /api/report?format=csv|json`). Free text is protected against spreadsheet formula injection, and phone numbers are never included.
+
 ## Tech stack
 
 | Layer | Used |
@@ -129,7 +135,7 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **165 pytest tests in 14 files (95% line coverage)** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security, plus UI smoke tests (every page served with CSP, every icon and static file reference resolves, labelled inputs, no `innerHTML`/inline handlers). CI runs ruff and pytest with a coverage gate on every push: `pytest --cov=app`.
+- **Testing:** **181 pytest tests in 15 files in `tests/`** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security, plus UI smoke tests (every page served with CSP, every icon and static file reference resolves, labelled inputs, no `innerHTML`/inline handlers). CI runs ruff and pytest with a coverage gate on every push: `pytest --cov=app`.
 - **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, light and dark themes with WCAG AA contrast, a single SVG icon set (no emoji in the interface), patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally

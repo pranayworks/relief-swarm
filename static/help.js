@@ -100,6 +100,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const body = {
         people: Number.parseInt($("sos-people").value, 10) || 1,
         message: $("sos-text").value.trim(),
+        needs: [...document.querySelectorAll('input[name="need"]:checked')].map((box) => box.value),
         ...(here.lat !== null ? { lat: here.lat, lon: here.lon } : { zone: $("sos-zone").value }),
         ...(file ? { photo: await shrinkImage(file) } : {}),
       };

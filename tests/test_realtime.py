@@ -216,7 +216,7 @@ def test_emergency_api_flow(client):
     state = client.get("/api/state").json()
     assert state["emergencies"][0]["id"] == emg_id and not state["emergencies"][0]["acknowledged"]
     teams = client.post(f"/api/emergencies/{emg_id}/mobilize").json()["teams"]
-    assert len(teams) == 7
+    assert len(teams) == 9
     assert client.post(f"/api/emergencies/{emg_id}/ack").status_code == 200
     assert client.post("/api/emergencies/EMG-404/ack").status_code == 404
     assert client.post("/api/sos", json={"zone": "atlantis"}).status_code == 422

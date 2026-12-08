@@ -29,7 +29,7 @@ def test_dashboard_served_with_security_headers(client):
 def test_state_shape(client):
     state = client.get("/api/state").json()
     assert {"zones", "roads", "vehicles", "suppliers", "orders", "events", "metrics"} <= state.keys()
-    assert len(state["zones"]) == 18 and len(state["vehicles"]) == 7
+    assert len(state["zones"]) == 18 and len(state["vehicles"]) == 9
     assert client.get("/api/state").headers["cache-control"] == "no-store"
 
 

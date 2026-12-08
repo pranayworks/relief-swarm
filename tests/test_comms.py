@@ -80,7 +80,7 @@ def test_empty_driver_message_rejected(swarm):
 
 def test_fleet_board_counts_vehicles_per_area(swarm):
     board = {row["zone"]: row for row in swarm.fleet_board()}
-    assert sum(len(r["vehicles"]) for r in board.values()) == 7
+    assert sum(len(r["vehicles"]) for r in board.values()) == 9
     assert board["kukatpally"]["truck"] == 1 and "TRK-1" in board["kukatpally"]["vehicles"]
 
 

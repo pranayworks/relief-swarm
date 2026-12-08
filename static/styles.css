@@ -208,6 +208,7 @@ select.compact { width: auto; }
 .veh-truck .arrow { background: #fbbf24; }
 .veh-van .arrow { background: #5eead4; }
 .veh-boat .arrow { background: #7dd3fc; }
+.veh-drone .arrow { background: #c084fc; border-style: dashed; }
 .veh-idle { opacity: .6; }
 .veh-off { filter: grayscale(1); opacity: .55; }
 .veh-gps .arrow { box-shadow: 0 0 0 4px rgba(34, 197, 94, .55); }
@@ -326,6 +327,12 @@ body.comms-hidden .comms { transform: translateX(100%); opacity: 0; pointer-even
 .shelter-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
 .shelter-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; }
 .shelter-list li.closed { opacity: .6; }
+.needs { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.need { display: flex; align-items: center; gap: 7px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font-weight: 600; cursor: pointer; font-size: .82rem; }
+.need input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
+.need:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.helplines { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.helplines a { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-weight: 700; text-decoration: none; font-size: .85rem; }
 .stop-row { margin-top: 14px; }
 .footer { padding: 12px 24px 24px; color: var(--muted); font-size: .8rem; }
 @media (prefers-reduced-motion: reduce) { .panel-body, .chev, .shell, .comms, .nav-arrow { transition: none; } }

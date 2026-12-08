@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const summary = [
     ["Relief orders", m.orders_total], ["Orders completed", m.orders_delivered], ["Units delivered", m.units_delivered],
     ["People supplied (est.)", m.people_supplied], ["Average delivery", m.avg_delivery_minutes ? `${m.avg_delivery_minutes} min` : "–"],
-    ["Flooded areas now", m.flooded_zones], ["Pre-positioned orders", m.pre_positioned], ["Boat deliveries", m.boat_deliveries],
+    ["Flooded areas now", m.flooded_zones], ["Pre-positioned orders", m.pre_positioned], ["Boat deliveries", m.boat_deliveries], ["Drone deliveries", m.drone_deliveries ?? 0],
     ["People marked safe", s.safe_total], ["SMS sign-ups", s.subscribers.total],
   ];
   $("r-summary").replaceChildren(...summary.map(([k, v]) => {
