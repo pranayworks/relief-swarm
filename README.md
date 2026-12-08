@@ -131,6 +131,16 @@ After the first deploy, set the dashboard link that phone notifications open:
 - Phone alerts: install **ntfy** (Android / iOS), tap **+**, and subscribe to the same topic name as `NTFY_TOPIC`. Treat the topic name like a password.
 - Optional: add `GOOGLE_MAPS_API_KEY` (Routes API enabled) for Google road geometry and distances. Add `MODE=live` to start in Live mode, and `OPS_ACCESS_CODE` / `DRIVER_ACCESS_CODE` (ideally via `--set-secrets`) to lock down actions for real use.
 
+## Deploy anywhere else (Render, Railway, Fly.io, Hugging Face Spaces…)
+
+It is a standard Docker app that listens on `$PORT`. On **Render**: *New → Blueprint →* pick this repo (it reads `render.yaml`), then set:
+
+- `GEMINI_API_KEY`: a free key from [Google AI Studio](https://aistudio.google.com/apikey), so Gemini works without Vertex AI
+- `NTFY_TOPIC`: your secret phone-alert topic
+- `PUBLIC_URL`: your `https://…onrender.com` link (after the first deploy)
+
+Free plans may sleep when idle. Point a free uptime monitor at `/api/health` every 5 minutes to keep the heartbeat, weather checks and phone alerts running.
+
 ### Configuration
 
 | Variable | Default | Purpose |
