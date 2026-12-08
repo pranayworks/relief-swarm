@@ -279,7 +279,7 @@ body.driver { min-width: 0; } /* the ground-team app stays phone-friendly */
 .map-wrap { position: relative; }
 .map-loading {
   position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center; text-align: center;
-  background: rgba(10, 20, 31, .85); border-radius: 8px; font-weight: 700; padding: 20px;
+  background: rgba(10, 20, 31, .9); border-radius: 8px; font-weight: 700; padding: 20px; align-content: center; gap: 10px;
 }
 
 /* ---------- Shell: main + comms side panel ---------- */

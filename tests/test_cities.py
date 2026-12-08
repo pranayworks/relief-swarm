@@ -142,3 +142,38 @@ def test_city_api(monkeypatch):
         assert state["city"]["name"] == "Bengaluru" and state["city"]["languages"] == ["Kannada"]
         assert client.post("/api/city", json={"name": "Hyderabad"}).json()["source"] == "curated"
         assert client.post("/api/city", json={"name": "<script>"}).status_code == 422
+
+
+VJA = (16.5062, 80.6480)
+VJA_AREAS = [
+    ("Benz Circle", 16.4995, 80.6560), ("Governorpet", 16.5150, 80.6290), ("Patamata", 16.4905, 80.6700),
+    ("Gunadala", 16.5280, 80.6610), ("Bhavanipuram", 16.5300, 80.5900), ("Moghalrajpuram", 16.5050, 80.6480),
+    ("Ajit Singh Nagar", 16.5400, 80.6330), ("Auto Nagar", 16.4870, 80.6950), ("Kanuru", 16.4870, 80.6950 + 0.03),
+]  # fmt: skip
+
+
+def test_photon_backup_when_overpass_is_down():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        seen.append(url.split("/")[2])
+        if "geocoding-api" in url:
+            place = {"name": "Vijayawada", "latitude": VJA[0], "longitude": VJA[1],
+                     "admin1": "Andhra Pradesh", "country": "India"}  # fmt: skip
+            return httpx.Response(200, json={"results": [place]})
+        if "photon" in url:
+            assert ("osm_tag", "place:suburb") in request.url.params.multi_items()
+            feats = [{"properties": {"name": n}, "geometry": {"coordinates": [lon, lat]}} for n, lat, lon in VJA_AREAS]
+            feats.append({"properties": {"name": "Far Away Town"}, "geometry": {"coordinates": [82.0, 18.0]}})
+            return httpx.Response(200, json={"features": feats})
+        if "elevation" in url:
+            n = len(request.url.params["latitude"].split(","))
+            return httpx.Response(200, json={"elevation": [20 + i for i in range(n)]})
+        return httpx.Response(504)  # every Overpass mirror is busy
+
+    city = _build(handler, "Vijayawada")
+    names = {n[1] for n in city.nodes}
+    assert city.name == "Vijayawada" and city.languages == ("Telugu",)
+    assert len(names) >= cities.MIN_AREAS and "Moghalrajpuram" in names and "Far Away Town" not in names
+    assert sum("overpass" in host or "mail.ru" in host for host in seen) == len(cities.OVERPASS_URLS)

@@ -508,22 +508,41 @@ async function loadCityPicks() {
 
 async function changeCity(name, country) {
   const overlay = $("map-loading");
+  const select = $("city-select");
   overlay.hidden = false;
-  overlay.textContent = `Loading ${name}: real areas from OpenStreetMap, ground elevation for flood risk, live weather and real roads…`;
+  select.disabled = true;
+  const started = Date.now();
+  const tick = setInterval(() => {
+    overlay.textContent = `Loading ${name}: real areas from OpenStreetMap, ground elevation for flood risk, live weather and roads… ${Math.round((Date.now() - started) / 1000)}s (can take up to 40 s the first time)`;
+  }, 1000);
+  overlay.textContent = `Loading ${name}…`;
   try {
     const res = await api("/api/city", country ? { name, country } : { name });
+    clearInterval(tick);
     resetView();
     clearMap();
     state.initialised = false;
     state.city = undefined;
     const where = [res.name, res.region, res.country].filter(Boolean).join(", ");
     setStatus(`Now operating in ${where}: ${res.areas} areas (${res.source === "curated" ? "curated network" : "built from OpenStreetMap"}).`, "success");
+    overlay.hidden = true;
     await poll();
   } catch (err) {
+    clearInterval(tick);
+    // Show the reason where the operator is looking: on the map, until dismissed.
+    overlay.replaceChildren(
+      el("p", { text: `❌ Couldn't switch to ${name}. ${err.message}` }),
+      el("p", { className: "muted", text: `Still operating in ${$("city-tagline").textContent}.` }),
+    );
+    const retry = el("button", { type: "button", className: "btn btn-primary", text: `Try ${name} again` });
+    const close = el("button", { type: "button", className: "btn", text: "Close" });
+    retry.addEventListener("click", () => changeCity(name, country));
+    close.addEventListener("click", () => { overlay.hidden = true; });
+    overlay.append(el("div", { className: "row" }, [retry, close]));
     setStatus(err.message, "error");
-    $("city-select").value = $("city-tagline").textContent;
+    select.value = $("city-tagline").textContent;
   } finally {
-    overlay.hidden = true;
+    select.disabled = false;
   }
 }
 
@@ -927,9 +946,16 @@ function bindForms() {
   $("btn-enable-alerts").addEventListener("click", enableAlerts);
 
   $("city-select").addEventListener("change", () => {
-    const other = $("city-select").value === OTHER_CITY;
+    const value = $("city-select").value;
+    const other = value === OTHER_CITY;
     $("city-other").hidden = !other;
-    if (other) $("city-other").focus();
+    if (other) { $("city-other").focus(); return; }
+    if (value.toLowerCase() === $("city-tagline").textContent.toLowerCase()) return;
+    if (!window.confirm(`Move the operation to ${value}? Current orders and progress will be cleared.`)) {
+      $("city-select").value = $("city-tagline").textContent;
+      return;
+    }
+    changeCity(value, "IN"); // choosing from the list switches straight away
   });
   const cityForm = $("city-form");
   cityForm.addEventListener("submit", withBusy(cityForm.querySelector("button"), async () => {

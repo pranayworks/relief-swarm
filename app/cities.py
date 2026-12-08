@@ -20,6 +20,7 @@ request fails with a clear error instead of showing a fake city.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -32,13 +33,21 @@ from app.models import VehicleKind
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-OVERPASS_URLS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
-AREA_RADIUS_M = 14_000
+OVERPASS_URLS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+)
+PHOTON_URL = "https://photon.komoot.io/api/"
+AREA_RADIUS_M = 16_000
+REQUEST_TIMEOUT = 20.0
 MAX_AREAS = 18
-MIN_AREAS = 6
 MIN_SPACING_KM = 1.2
 NEIGHBOURS = 3
 USER_AGENT = {"User-Agent": "ReliefSwarm/1.0 (emergency logistics demo)"}
+MIN_AREAS = 5
+logger = logging.getLogger(__name__)
 
 # Dropdown list: Indian cities grouped by state (geocoded inside India so e.g. Kochi isn't Japan).
 CITY_GROUPS: dict[str, tuple[str, ...]] = {
@@ -129,15 +138,16 @@ async def geocode(client: httpx.AsyncClient, query: str, country: str | None = N
 
 
 async def fetch_areas(client: httpx.AsyncClient, lat: float, lon: float) -> list[tuple[str, float, float]]:
+    """Named neighbourhoods around the centre from OpenStreetMap (Overpass mirrors)."""
     query = (
         "[out:json][timeout:25];"
-        f'node["place"~"^(suburb|neighbourhood|quarter|town)$"](around:{AREA_RADIUS_M},{lat},{lon});'
-        "out body 400;"
+        f'node["place"~"^(suburb|neighbourhood|quarter|town|village|locality)$"](around:{AREA_RADIUS_M},{lat},{lon});'
+        "out body 500;"
     )
-    last_error: Exception | None = None
+    errors = []
     for url in OVERPASS_URLS:
         try:
-            response = await client.post(url, data={"data": query}, headers=USER_AGENT)
+            response = await client.post(url, data={"data": query}, headers=USER_AGENT, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             areas = []
             for element in response.json().get("elements", []):
@@ -145,10 +155,36 @@ async def fetch_areas(client: httpx.AsyncClient, lat: float, lon: float) -> list
                 name = tags.get("name:en") or tags.get("name")
                 if name and "lat" in element and "lon" in element:
                     areas.append((name.strip(), float(element["lat"]), float(element["lon"])))
-            return areas
+            if areas:
+                return areas
+            errors.append(f"{url}: no areas")
         except (httpx.HTTPError, ValueError, KeyError) as exc:
-            last_error = exc
-    raise CityError(f"Couldn't load areas from OpenStreetMap right now ({type(last_error).__name__}). Try again.")
+            errors.append(f"{url}: {type(exc).__name__}")
+    logger.warning("Overpass found no areas: %s", "; ".join(errors))
+    return []
+
+
+async def fetch_areas_photon(
+    client: httpx.AsyncClient, city: str, lat: float, lon: float
+) -> list[tuple[str, float, float]]:
+    """Second OpenStreetMap source (Photon search) used when Overpass is busy or sparse."""
+    params = [("q", city), ("lat", f"{lat}"), ("lon", f"{lon}"), ("limit", "80"), ("lang", "en")]
+    params += [("osm_tag", f"place:{kind}") for kind in ("suburb", "neighbourhood", "quarter", "locality", "village")]
+    try:
+        response = await client.get(PHOTON_URL, params=params, headers=USER_AGENT, timeout=REQUEST_TIMEOUT)
+        response.raise_for_status()
+        areas = []
+        for feat in response.json().get("features", []):
+            name = feat.get("properties", {}).get("name")
+            coords = feat.get("geometry", {}).get("coordinates") or []
+            if name and len(coords) == 2:
+                a_lon, a_lat = float(coords[0]), float(coords[1])
+                if haversine_km(lat, lon, a_lat, a_lon) <= AREA_RADIUS_M / 1000 * 1.3:
+                    areas.append((name.strip(), a_lat, a_lon))
+        return areas
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Photon area search failed: %s", type(exc).__name__)
+        return []
 
 
 async def fetch_elevations(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> list[float] | None:
@@ -227,13 +263,22 @@ def _spread(ids: list[str], points: dict[str, tuple[float, float]], count: int) 
 
 async def build_city(query: str, client: httpx.AsyncClient | None = None, country: str | None = None) -> CityScenario:
     own = client is None
-    client = client or httpx.AsyncClient(timeout=30.0, headers=USER_AGENT)
+    client = client or httpx.AsyncClient(timeout=REQUEST_TIMEOUT, headers=USER_AGENT)
     try:
         place = await geocode(client, query, country)
         lat, lon = float(place["latitude"]), float(place["longitude"])
-        picked = pick_areas(await fetch_areas(client, lat, lon), lat, lon)
+        city_name = place.get("name", query)
+        candidates = await fetch_areas(client, lat, lon)
+        picked = pick_areas(candidates, lat, lon)
+        if len(picked) < MIN_AREAS:  # Overpass busy or sparse here: add the second OpenStreetMap source
+            candidates += await fetch_areas_photon(client, city_name, lat, lon)
+            picked = pick_areas(candidates, lat, lon)
+        logger.info("City %s: %d candidate areas, %d picked", city_name, len(candidates), len(picked))
         if len(picked) < MIN_AREAS:
-            raise CityError(f"OpenStreetMap has too few named areas around {place.get('name', query)}.")
+            raise CityError(
+                f"Couldn't load enough areas for {city_name} right now: the free OpenStreetMap services are "
+                f"busy or have few named neighbourhoods there ({len(picked)} found). Please try again in a minute."
+            )
         elevations = await fetch_elevations(client, [(a[1], a[2]) for a in picked])
     finally:
         if own:
