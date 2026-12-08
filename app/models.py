@@ -1,0 +1,173 @@
+"""Domain objects (internal state) and validated API schemas."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum, StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+# The four essential supply categories the swarm moves around.
+ITEM_TYPES: tuple[str, ...] = ("water", "food", "medical", "blankets")
+ItemType = Literal["water", "food", "medical", "blankets"]
+
+
+class Priority(int, Enum):
+    """Lower value = more urgent. Used directly as a sort key."""
+
+    CRITICAL = 0
+    HIGH = 1
+    NORMAL = 2
+
+
+class OrderStatus(StrEnum):
+    PENDING = "pending"
+    BLOCKED = "blocked"  # destination currently unreachable
+    DISPATCHED = "dispatched"
+    DELIVERED = "delivered"
+
+
+class VehicleKind(StrEnum):
+    TRUCK = "truck"
+    VAN = "van"
+    BOAT = "boat"  # amphibious rescue boat: can cross flooded zones
+
+
+class VehiclePhase(StrEnum):
+    IDLE = "idle"
+    TO_PICKUP = "to_pickup"
+    TO_DROPOFF = "to_dropoff"
+
+
+# --------------------------------------------------------------------------- #
+# Internal state
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class Node:
+    id: str
+    name: str
+    lat: float
+    lon: float
+    base_flood_risk: float  # 0..1, how low-lying / poorly drained the area is
+    water_level: float = 0.0  # accumulated flood water, 0..1+
+    live_rain_mm: float = 0.0  # last live observation (Open-Meteo)
+    live_wind_kmh: float = 0.0
+
+    @property
+    def hazard(self) -> float:
+        return min(1.0, max(0.0, self.water_level))
+
+
+@dataclass
+class Edge:
+    a: str
+    b: str
+    km: float
+    manually_blocked: bool = False
+
+    def other(self, node_id: str) -> str:
+        return self.b if node_id == self.a else self.a
+
+
+@dataclass
+class Supplier:
+    id: str
+    name: str
+    node_id: str
+    stock: dict[str, int]
+
+
+@dataclass
+class Vehicle:
+    id: str
+    kind: VehicleKind
+    capacity: int
+    km_per_tick: float
+    node_id: str  # last node reached
+    phase: VehiclePhase = VehiclePhase.IDLE
+    path: list[str] = field(default_factory=list)  # remaining nodes to visit
+    target: str | None = None  # final node of the current trip segment
+    progress_km: float = 0.0  # progress along the edge node_id -> path[0]
+    load: dict[str, int] = field(default_factory=dict)
+    leg_id: str | None = None
+    km_travelled: float = 0.0
+
+    @property
+    def amphibious(self) -> bool:
+        return self.kind is VehicleKind.BOAT
+
+
+@dataclass
+class Leg:
+    """One vehicle trip: pick up at a supplier, drop off at the destination."""
+
+    id: str
+    order_id: str
+    supplier_id: str
+    vehicle_id: str
+    items: dict[str, int]
+    delivered: bool = False
+
+
+@dataclass
+class Order:
+    id: str
+    destination: str
+    requested: dict[str, int]
+    priority: Priority
+    notes: str
+    created_tick: int
+    remaining: dict[str, int] = field(default_factory=dict)  # not yet allocated
+    delivered: dict[str, int] = field(default_factory=dict)
+    status: OrderStatus = OrderStatus.PENDING
+    legs: list[str] = field(default_factory=list)
+    delivered_tick: int | None = None
+
+
+@dataclass
+class Event:
+    tick: int
+    agent: str
+    kind: str
+    message: str
+
+
+# --------------------------------------------------------------------------- #
+# API schemas (all user input is validated here)
+# --------------------------------------------------------------------------- #
+
+
+class OrderIn(BaseModel):
+    destination: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    items: dict[ItemType, int] = Field(min_length=1)
+    priority: Literal["critical", "high", "normal"] = "normal"
+    notes: str = Field(default="", max_length=280)
+
+    @field_validator("items")
+    @classmethod
+    def _positive_quantities(cls, value: dict[str, int]) -> dict[str, int]:
+        cleaned = {k: v for k, v in value.items() if v}
+        if not cleaned:
+            raise ValueError("at least one item quantity must be greater than 0")
+        for name, qty in cleaned.items():
+            if qty < 0 or qty > 5000:
+                raise ValueError(f"{name} quantity must be between 1 and 5000")
+        return cleaned
+
+
+class ParseIn(BaseModel):
+    text: str = Field(min_length=3, max_length=500)
+
+
+class HazardIn(BaseModel):
+    node_id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    severity: float = Field(ge=0.0, le=1.0)
+
+
+class RoadIn(BaseModel):
+    a: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    b: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    blocked: bool = True

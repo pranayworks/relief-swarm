@@ -1,0 +1,88 @@
+from app.agents.dispatch import _fill
+from app.models import OrderIn, OrderStatus, VehiclePhase
+from tests.conftest import dry
+
+
+def _calm(swarm):
+    """Dry the city and stop the scenario storm so tests are deterministic."""
+    dry(swarm.world)
+    swarm.weather.storm_rain_at = lambda *_: 0.0
+
+
+def test_fill_loads_life_critical_items_first():
+    load = _fill({"blankets": 100, "water": 100, "medical": 50}, capacity=120)
+    assert load == {"medical": 50, "water": 70}
+
+
+def test_order_is_dispatched_immediately(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="adyar", items={"water": 100}, priority="high"))
+    assert order.status is OrderStatus.DISPATCHED
+    assert len(order.legs) == 1
+    leg = swarm.world.legs[order.legs[0]]
+    assert swarm.world.vehicles[leg.vehicle_id].phase is VehiclePhase.TO_PICKUP
+
+
+def test_large_order_is_split_across_vehicles(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="t_nagar", items={"water": 900}, priority="normal"))
+    assert len(order.legs) >= 3
+    assert sum(swarm.world.legs[lid].items.get("water", 0) for lid in order.legs) == 900
+
+
+def test_order_is_delivered_end_to_end(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="adyar", items={"water": 100, "medical": 20}))
+    swarm.run(120)
+    assert order.status is OrderStatus.DELIVERED
+    assert order.delivered == {"medical": 20, "water": 100}
+    assert all(v.phase is VehiclePhase.IDLE for v in swarm.world.vehicles.values())
+    assert any(e.kind == "complete" for e in swarm.world.events)
+
+
+def test_critical_orders_dispatched_before_normal(swarm):
+    _calm(swarm)
+    for v in list(swarm.world.vehicles.values())[1:]:
+        v.phase = VehiclePhase.TO_PICKUP  # only one vehicle free
+        v.target = v.node_id
+    normal = swarm._place_order(OrderIn(destination="porur", items={"food": 50}, priority="normal"))
+    critical = swarm._place_order(OrderIn(destination="adyar", items={"medical": 50}, priority="critical"))
+    swarm.dispatch.step()
+    assert critical.legs and not normal.legs
+
+
+def test_cut_off_destination_is_blocked_then_recovers(swarm):
+    _calm(swarm)
+    for edge in swarm.world.neighbours("mudichur"):
+        edge.manually_blocked = True
+    order = swarm.create_order(OrderIn(destination="mudichur", items={"water": 50}))
+    assert order.status is OrderStatus.BLOCKED
+    swarm.set_road("tambaram", "mudichur", blocked=False)
+    swarm.step()
+    assert order.status is OrderStatus.DISPATCHED
+
+
+def test_boat_is_used_for_flooded_destination(swarm):
+    _calm(swarm)
+    swarm.world.nodes["velachery"].water_level = 1.0
+    order = swarm.create_order(OrderIn(destination="velachery", items={"medical": 60}, priority="critical"))
+    leg = swarm.world.legs[order.legs[0]]
+    assert swarm.world.vehicles[leg.vehicle_id].kind.value == "boat"
+    swarm.weather.step = lambda: None  # hold the flood in place
+    swarm.run(200)
+    assert order.status is OrderStatus.DELIVERED
+
+
+def test_vehicle_reroutes_when_road_closes(swarm):
+    _calm(swarm)
+    order = swarm.create_order(OrderIn(destination="velachery", items={"water": 100}))
+    leg = swarm.world.legs[order.legs[0]]
+    vehicle = swarm.world.vehicles[leg.vehicle_id]
+    while not (vehicle.phase is VehiclePhase.TO_DROPOFF and vehicle.path):
+        swarm.step()
+    # Close the next road on its path; it must replan rather than drive through.
+    swarm.set_road(vehicle.node_id, vehicle.path[0], blocked=True)
+    vehicle.progress_km = 0.0
+    swarm.run(200)
+    assert order.status is OrderStatus.DELIVERED
+    assert any(e.kind == "reroute" and vehicle.id in e.message for e in swarm.world.events)
