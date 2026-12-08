@@ -13,6 +13,13 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 
 | Feature | What it does |
 |---|---|
+| 🆘 **Citizen help page (`/help`)** | Phone-friendly page for the public: **SOS** with GPS and a photo, **"I'm safe"** check-in, **nearest open shelters** with walking directions, and SMS alert sign-up. |
+| 📷 **Proof of delivery** | Drivers attach a **photo**, the recipient's **signature** and the shelter's 4-digit **hand-over code** (verified by the system). Proof icons appear in the delivery log. |
+| 🧭 **Safer driving** | A **loading checklist** before every pickup, a **fatigue reminder** after long shifts, and an **offline queue**: messages typed with no signal are sent automatically when it returns. |
+| 🏠 **Shelter board** | Each shelter's people, supplies received, **days of water and food left**, safe check-ins, open SOS and hand-over code. |
+| ⏪ **Replay, heatmap, radar, satellite** | Rewind the last hours on the map, show a **heatmap of unmet needs**, overlay **live rain radar** (RainViewer), or switch to **satellite** imagery. |
+| 🏭 **Restock planner and auto status checks** | Suggests stock transfers before a depot runs out. Teams silent for 30 minutes get an automatic check message; after 60 minutes control is warned. |
+| 🧾 **Shift report** | `/report` is a printable summary (Save as PDF) of orders, needs, shelters, deliveries with proof, fleet and stock. |
 | 📱 **Public SMS alerts** | Citizens sign up at `/alerts` (number, area, language). One click sends the drafted alert by **SMS (Twilio)** to everyone in affected areas, each in their own language; **preview mode** when no SMS provider is set up. Also one-tap WhatsApp share. Numbers are never shown publicly. |
 | 🧹 **Clean, collapsible dashboard** | Every section opens and closes with a smooth animation, remembers your choice, and "Collapse all" gives a clean view. The comms panel slides away to give the map full width. |
 | 🎞️ **Smooth real-time movement** | Vehicles glide continuously along the real road curves at their actual speed (60 fps dead-reckoning), corrected every 2 seconds from the swarm. |
@@ -104,7 +111,7 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **121 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
+- **Testing:** **133 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
 - **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, WCAG AA contrast, patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
@@ -187,7 +194,7 @@ Create a [Twilio](https://www.twilio.com) account and set `TWILIO_ACCOUNT_SID`, 
 | POST | `/api/suppliers/{id}/stock` | Supplier reports stock `{item, quantity}` |
 | GET | `/api/vehicles/{id}` | Driver job, cargo, safe route and explanation |
 | POST | `/api/vehicles/{id}/location` | Real GPS fix `{lat, lon, accuracy_m}` |
-| POST | `/api/vehicles/{id}/arrive` | Confirm pickup, or submit a delivery report `{items, note}` |
+| POST | `/api/vehicles/{id}/arrive` | Confirm pickup, or submit a delivery report `{items, note, photo, signature, code}` |
 | POST | `/api/hazards` · `/api/roads` | Field reports: flooding at an area, road closed or reopened |
 | POST | `/api/orders/bulk` | Paste a needs list (free text or CSV, one per line) `{text}` |
 | POST | `/api/sos` | Raise an SOS `{zone, people, message}`: siren + phone push |
@@ -195,6 +202,9 @@ Create a [Twilio](https://www.twilio.com) account and set `TWILIO_ACCOUNT_SID`, 
 | GET | `/api/geometry` | Real road shapes for the map |
 | POST | `/api/subscribers` · `/api/subscribers/remove` | Citizen SMS sign-up / opt-out `{phone, zone, language}` |
 | POST | `/api/alert/sms` | Send the drafted alert by SMS to subscribers in affected areas |
+| POST | `/api/sos` · `/api/safe` | Citizen SOS (area or GPS, optional photo) · "I'm safe" check-in |
+| GET | `/api/shelters?lat=&lon=` | Shelters with status, distance and walking directions |
+| GET | `/api/history` | Replay frames (vehicle positions and water levels per minute) |
 | POST | `/api/vehicles/{id}/availability` | Driver on / off duty `{available}` |
 | POST | `/api/messages` | Control → one team or all `{to, text}` |
 | GET · POST | `/api/vehicles/{id}/messages` | Team inbox (marks seen) · team → control `{text, quick}` |
@@ -215,7 +225,8 @@ app/
   roads.py     real road geometry (Google Routes API / OSRM / offline)
   notify.py    real-time phone push (ntfy)
   sms.py       public SMS alerts (Twilio, preview mode)
+  media.py     delivery photos, signatures and SOS photos (validated, in memory)
   main.py      FastAPI app, background heartbeat, security, logging
 static/        control-room dashboard (MapLibre 3D map, comms panel) and driver app (vanilla JS); MapLibre vendored
-tests/         121 pytest tests
+tests/         133 pytest tests
 ```

@@ -117,8 +117,10 @@ def client_ip(request: Request) -> str:
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data: blob: https://*.openfreemap.org; "
-        "connect-src 'self' https://*.openfreemap.org; worker-src 'self' blob:; child-src blob:; "
+        "img-src 'self' data: blob: https://*.openfreemap.org https://tilecache.rainviewer.com "
+        "https://server.arcgisonline.com; "
+        "connect-src 'self' https://*.openfreemap.org https://api.rainviewer.com https://tilecache.rainviewer.com "
+        "https://server.arcgisonline.com; worker-src 'self' blob:; child-src blob:; "
         "font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
     "X-Content-Type-Options": "nosniff",

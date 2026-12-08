@@ -143,3 +143,10 @@ def test_delivery_proof_api():
         log = client.get("/api/state").json()["deliveries"][0]
         assert log["verified"] is True and client.get(log["signature"]).headers["content-type"] == "image/png"
         assert client.post(f"/api/vehicles/{vid}/arrive", json={"code": "12a4"}).status_code == 422
+
+
+def test_report_page_and_map_layer_hosts():
+    with TestClient(create_app(make_settings(), live_weather=False)) as client:
+        assert "shift report" in client.get("/report").text
+        csp = client.get("/").headers["content-security-policy"]
+        assert "tilecache.rainviewer.com" in csp and "server.arcgisonline.com" in csp and "script-src 'self';" in csp
