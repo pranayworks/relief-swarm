@@ -144,7 +144,19 @@ def test_dashboard_tour_and_community_panels():
     html = (STATIC / "index.html").read_text()
     js = (STATIC / "app.js").read_text()
     assert 'id="tour"' in html and 'id="btn-tour"' in html and 'role="dialog"' in html
-    assert js.count("title: ") >= 6 and "reliefswarm.toured" in js and '"Escape"' in js
+    assert js.count("title: ") >= 9 and "reliefswarm.toured" in js and '"Escape"' in js
     assert 'data-key="missing"' in html and 'data-key="volunteers"' in html
-    for marker in ('class="city-form', 'data-key="map"', 'data-key="request"', 'id="comms"', 'id="btn-download"'):
+    for view in ("inbox", "stats"):
+        assert f'view: "{view}"' in js  # the tour covers the new sidebar views
+    for marker in (
+        'class="city-form',
+        'data-key="map"',
+        'data-key="incoming"',
+        'data-key="chat"',
+        'data-key="weather"',
+        'data-key="request"',
+        'data-key="missing"',
+        'id="comms"',
+        'id="btn-download"',
+    ):
         assert marker in html, marker

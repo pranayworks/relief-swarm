@@ -1195,17 +1195,23 @@ function applyTheme(theme) {
 // ------------------------------------------------------------------ how-to-use tour
 const TOUR = [
   { view: "overview", target: ".city-form", title: "1. Pick a city and a mode",
-    text: "Choose any Indian city: areas, roads and weather load automatically. Drill plays a simulated cloudburst (1 minute = 2 seconds). Live uses real weather." },
+    text: "Choose any Indian city: areas, roads, depots and weather load automatically. Drill plays a simulated cloudburst (1 minute = 2 seconds). Live uses real weather and real time." },
   { view: "overview", target: '[data-key="map"]', title: "2. Watch the swarm live",
-    text: "Trucks, vans, boats and purple drones move in real time; arrows show their direction. Blue areas are flooding. Seven AI agents plan every route around the water." },
-  { view: "operations", target: '[data-key="request"]', title: "3. Ask for supplies in any language",
-    text: "Type or speak a need in English, Telugu, Hindi or Urdu. The agents pick the depot, the vehicle and the safest road, and explain why." },
-  { view: "inbox", target: '[data-key="incoming"]', title: "4. Answer the public",
-    text: "Inbox & chat lists every SOS, citizen order, missing person and chat. Send the nearest team or volunteer in one click, and reply to people in the chat. Team comms stay on the right." },
-  { view: "public", target: '[data-key="missing"]', title: "5. Help the public",
-    text: "SOS (even by plain SMS with no internet), shelters, missing people, volunteers and multilingual SMS alerts. Share the Citizen help page link from the sidebar." },
-  { view: "overview", target: "#btn-download", title: "6. Download the report",
-    text: "One click saves the shift report for Excel or Google Sheets. The Shift report page prints it as a PDF." },
+    text: "Trucks, vans, boats and purple drones move in real time; arrows show their direction. Blue areas are flooding. Seven AI agents plan every route around the water. Use 3D, rain radar, heatmap and replay above the map." },
+  { view: "inbox", target: '[data-key="incoming"]', title: "3. Inbox: act on requests",
+    text: "Every SOS, citizen order, missing person and chat lands here with a quiet notification and a red count in the menu. Send the nearest team or the nearest volunteer in one click." },
+  { view: "inbox", target: '[data-key="chat"]', title: "4. Chat with people",
+    text: "Citizens start a chat from the help page. Reply here by typing or with one-tap phrases like 'On the way' or 'Go to shelter'. Their phone shows your answer in seconds." },
+  { view: "stats", target: '[data-key="weather"]', title: "5. Weather & stats",
+    text: "Live temperature, rain, wind and the next six hours for the chosen city, plus orders, deliveries, people supplied and boat and drone deliveries." },
+  { view: "operations", target: '[data-key="request"]', title: "6. Ask for supplies in any language",
+    text: "Type or speak a need in English, Telugu, Hindi or Urdu. The agents pick the depot, the vehicle (truck, boat or drone) and the safest road, and explain why." },
+  { view: "public", target: '[data-key="missing"]', title: "7. Help the public",
+    text: "Shelters, SMS alerts, missing people and volunteers. Citizens use the Citizen help page (left menu): SOS even by plain SMS with no internet, in four languages." },
+  { view: "overview", target: "#comms", title: "8. Talk to every team",
+    text: "Team comms on the right: see what drivers report, message all teams or one vehicle, and use one-tap orders. Drivers use the Driver app from the left menu." },
+  { view: "overview", target: "#btn-download", title: "9. Download the report",
+    text: "One click saves the shift report for Excel or Google Sheets. Switch the language at the bottom-left, and reopen this guide any time from 'How to use'." },
 ];
 const tour = { step: 0, target: null };
 
