@@ -277,3 +277,13 @@ select.compact { width: auto; }
 .zone-popup strong { font-size: .95rem; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--text); }
 body.driver { min-width: 0; } /* the ground-team app stays phone-friendly */
+
+/* ---------- City picker ---------- */
+.city-form { display: flex; align-items: center; gap: 8px; }
+.city-form label { color: var(--text); font-size: .9rem; white-space: nowrap; }
+.city-form input { width: 220px; min-height: 36px; }
+.map-wrap { position: relative; }
+.map-loading {
+  position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center; text-align: center;
+  background: rgba(10, 20, 31, .85); border-radius: 8px; font-weight: 700; padding: 20px;
+}

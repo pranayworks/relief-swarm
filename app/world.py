@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from app import data
 from app.models import Edge, Emergency, Event, Leg, Node, Order, Supplier, Vehicle
+
+if TYPE_CHECKING:
+    from app.cities import CityScenario
 
 MAX_EVENTS = 300
 
@@ -24,6 +28,7 @@ class World:
     counters: dict[str, int] = field(default_factory=dict)
     emergencies: list[Emergency] = field(default_factory=list)
     outbox: list[dict[str, str]] = field(default_factory=list)  # phone notifications to send
+    city: CityScenario | None = None
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)
 
@@ -34,13 +39,17 @@ class World:
             self._adjacency[edge.b].append(edge)
 
     @classmethod
-    def seed(cls, *, initial_wetness: float = 0.0) -> World:
-        nodes = data.build_nodes(initial_wetness)
+    def seed(cls, *, initial_wetness: float = 0.0, city: CityScenario | None = None) -> World:
+        from app.cities import hyderabad
+
+        city = city or hyderabad()
+        nodes = data.build_nodes(initial_wetness, city.nodes)
         return cls(
             nodes=nodes,
-            edges=data.build_edges(nodes),
-            suppliers=data.build_suppliers(),
-            vehicles=data.build_vehicles(),
+            edges=data.build_edges(nodes, city.edges),
+            suppliers=data.build_suppliers(city.suppliers),
+            vehicles=data.build_vehicles(city.vehicles),
+            city=city,
         )
 
     # ------------------------------------------------------------------ #

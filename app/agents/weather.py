@@ -73,10 +73,10 @@ class WeatherAgent(Agent):
     def storm_position(self, tick: int) -> tuple[float, float] | None:
         if not self.drill or tick > STORM_DURATION_TICKS:
             return None
+        city = self.world.city
+        start, end = (city.storm_start, city.storm_end) if city else (STORM_START, STORM_END)
         t = tick / STORM_DURATION_TICKS
-        lat = STORM_START[0] + (STORM_END[0] - STORM_START[0]) * t
-        lon = STORM_START[1] + (STORM_END[1] - STORM_START[1]) * t
-        return lat, lon
+        return start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t
 
     def storm_rain_at(self, lat: float, lon: float, tick: int) -> float:
         """Drill rain in mm for one tick at a location (Gaussian rain band)."""

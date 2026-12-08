@@ -208,6 +208,10 @@ class DeliveryIn(BaseModel):
         return value
 
 
+class CityIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80, pattern=r"^[^<>{}\\]+$")
+
+
 class ModeIn(BaseModel):
     mode: Literal["drill", "live"]
 

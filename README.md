@@ -13,6 +13,8 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 
 | Feature | What it does |
 |---|---|
+| 🌍 **Works in any city** | Type any city (Bengaluru, Chennai, Mumbai, Delhi…). Its real neighbourhoods are loaded from **OpenStreetMap**, flood risk is computed from **real ground elevation** (low-lying areas = higher risk), and roads follow real streets. Hyderabad ships as a hand-curated network. |
+| 🌤️ **Live weather bar** | Temperature, feels-like, humidity, wind with direction, rain, cloud cover, city-wide range and a 6-hour outlook with rain chances, refreshed every 5 minutes. Each area's weather appears in its map popup. |
 | 🗺️ **Real map with real roads** | A live street map of Hyderabad (OpenStreetMap / CARTO). Roads follow real road shapes and driving distances from the **Google Maps Routes API** (with a key) or OSRM. Every vehicle moves along the real road with an **arrow showing its direction**, and its planned route is drawn on the map. |
 | 🚨 **Emergency siren and one-click mobilisation** | When an area floods or someone raises an **SOS**, the control room sounds a **siren**, flashes a red banner and shows a desktop notification. **"Mobilise all teams"** sends every available team at once, pulling vehicles off routine jobs that have no cargo on board. |
 | 📲 **Real-time phone alerts** | Emergencies, mobilisations and flood forecasts are pushed to your phone through the free **ntfy** app, even with the laptop closed. A background heartbeat keeps the swarm watching the weather with nobody on the page. |
@@ -92,7 +94,7 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **92 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
+- **Testing:** **101 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
 - **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, WCAG AA contrast, patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
@@ -177,6 +179,7 @@ Free plans may sleep when idle. Point a free uptime monitor at `/api/health` eve
 | POST | `/api/sos` | Raise an SOS `{zone, people, message}`: siren + phone push |
 | POST | `/api/emergencies/{id}/mobilize` · `/ack` | Send every available team · acknowledge |
 | GET | `/api/geometry` | Real road shapes for the map |
+| GET · POST | `/api/cities` · `/api/city` | Quick picks · switch the operation to any city `{name}` |
 | POST | `/api/reset` · GET `/api/health` | Reset · health check |
 
 Interactive API docs are at `/docs`.
@@ -189,9 +192,10 @@ app/
   swarm.py     orchestrator, modes, read models
   world.py     shared state and event log
   data.py      Hyderabad: 18 areas, 27 roads, 5 suppliers, 7 vehicles, Musi river, Hussain Sagar
+  cities.py    any city from open data (geocoding, OpenStreetMap areas, elevation-based flood risk)
   roads.py     real road geometry (Google Routes API / OSRM / offline)
   notify.py    real-time phone push (ntfy)
   main.py      FastAPI app, background heartbeat, security, logging
 static/        control-room dashboard (Leaflet map) and driver app (vanilla JS); Leaflet vendored
-tests/         92 pytest tests
+tests/         101 pytest tests
 ```

@@ -15,16 +15,18 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__
+from app import __version__, cities
 from app.config import Settings, settings
 from app.models import (
     BulkIn,
+    CityIn,
     DeliveryIn,
     HazardIn,
     LocationIn,
@@ -40,7 +42,7 @@ from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_BODY_BYTES = 8_192
-AI_PATHS = frozenset({"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert"})
+AI_PATHS = frozenset({"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert", "/api/city"})
 AI_CALLS_PER_MINUTE = 10
 
 
@@ -366,6 +368,39 @@ def create_app(
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"confirmed": ok}
+
+    city_cache: dict[str, cities.CityScenario] = {"hyderabad": cities.hyderabad()}
+
+    @app.get("/api/cities")
+    async def list_cities(request: Request) -> dict[str, Any]:
+        return {"current": swarm_of(request).city.name, "quick_picks": list(cities.QUICK_PICKS)}
+
+    @app.post("/api/city", dependencies=[Depends(ops_guard)])
+    async def change_city(body: CityIn, request: Request) -> dict[str, Any]:
+        """Move the whole operation to any city: areas, flood risk and roads are built from open data."""
+        swarm = swarm_of(request)
+        key = cities.slug(body.name)
+        scenario = city_cache.get(key)
+        if scenario is None:
+            try:
+                scenario = await cities.build_city(body.name)
+            except cities.CityError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except httpx.HTTPError as exc:
+                raise HTTPException(status_code=502, detail="Map services are unreachable; try again.") from exc
+            city_cache[key] = city_cache[scenario.key] = scenario
+        async with swarm.lock:
+            swarm.set_city(scenario)
+        if app_settings.load_road_geometry:
+            spawn(load_roads(swarm))
+        logger.info("City switched to %s (%d areas)", scenario.name, len(scenario.nodes))
+        return {
+            "name": scenario.name,
+            "region": scenario.region,
+            "country": scenario.country,
+            "areas": len(scenario.nodes),
+            "source": scenario.source,
+        }
 
     @app.get("/api/geometry")
     async def geometry(request: Request) -> dict[str, Any]:

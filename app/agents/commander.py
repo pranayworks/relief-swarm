@@ -4,8 +4,8 @@
   Urdu or Hindi** (typed or spoken) into a structured, validated relief order
   using Gemini structured output (JSON schema).
 * ``situation_report`` writes a short command briefing from live swarm state.
-* ``public_alert`` drafts a citizen SMS alert in English, Telugu and Urdu,
-  the languages of Hyderabad.
+* ``public_alert`` drafts a citizen SMS alert in English
+  plus the local languages of the selected city.
 
 Gemini is reached through the Google Gen AI SDK, either with an API key or
 via Vertex AI using Cloud Run's service account (no key at all). If Gemini is
@@ -24,7 +24,6 @@ from typing import Any
 
 from app.agents.base import Agent
 from app.config import Settings
-from app.data import TELUGU_NAMES
 from app.models import ITEM_TYPES, OrderStatus, VehiclePhase
 from app.world import World
 
@@ -163,11 +162,16 @@ _ORDER_SCHEMA: dict[str, Any] = {
 _ALERT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "english": {"type": "string"},
-        "telugu": {"type": "string"},
-        "urdu": {"type": "string"},
+        "alerts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"language": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["language", "text"],
+            },
+        }
     },
-    "required": ["english", "telugu", "urdu"],
+    "required": ["alerts"],
 }
 
 
@@ -189,6 +193,9 @@ class CommanderAgent(Agent):
             except Exception as exc:  # pragma: no cover - depends on environment
                 logger.warning("Gemini client unavailable: %s", exc)
                 self._client = None
+
+    def _city(self) -> str:
+        return self.world.city.name if self.world.city else "the city"
 
     @property
     def ai_online(self) -> bool:
@@ -223,8 +230,9 @@ class CommanderAgent(Agent):
     async def parse_request(self, text: str) -> dict[str, Any]:
         zones = {n.id: n.name for n in self.world.nodes.values()}
         prompt = (
-            "You convert emergency relief requests from Hyderabad into structured orders. "
-            "The request may be in English, Telugu, Urdu or Hindi, in native script or romanised.\n"
+            f"You convert emergency relief requests from {self._city()} into structured orders. "
+            "The request may be in English or any Indian language (e.g. Telugu, Urdu, Hindi, Kannada, Tamil), "
+            "in native script or romanised.\n"
             f"Allowed destination zone ids and names: {json.dumps(zones)}\n"
             "Pick the zone the supplies must be delivered TO. Quantities are whole units; "
             "use 0 for items not requested. If people are mentioned but no quantities, estimate "
@@ -253,7 +261,7 @@ class CommanderAgent(Agent):
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()][:MAX_BULK_LINES]
         zones = {n.id: n.name for n in self.world.nodes.values()}
         prompt = (
-            "Convert each line of this relief needs list from Hyderabad into a structured order. "
+            f"Convert each line of this relief needs list from {self._city()} into a structured order. "
             "Lines may be English, Telugu, Urdu or Hindi, free text or CSV (area,item,quantity). "
             "One order per area per line; tablets/medicines count as medical.\n"
             f"Allowed destination zone ids and names: {json.dumps(zones)}\n"
@@ -329,8 +337,9 @@ class CommanderAgent(Agent):
         destination = ""
         for node in sorted(self.world.nodes.values(), key=lambda n: -len(n.name)):
             names = {node.name.lower(), node.id.replace("_", " "), node.name.lower().replace(".", "")}
-            if node.id in TELUGU_NAMES:
-                names.add(TELUGU_NAMES[node.id].replace(ZWNJ, ""))
+            local = self.world.city.local_names.get(node.id) if self.world.city else None
+            if local:
+                names.add(local.replace(ZWNJ, ""))
             if any(name in lower for name in names):
                 destination = node.id
                 break
@@ -386,7 +395,7 @@ class CommanderAgent(Agent):
     async def situation_report(self) -> dict[str, str]:
         digest = self.state_digest()
         prompt = (
-            "You are the incident commander of an AI logistics swarm during urban flooding in Hyderabad. "
+            f"You are the incident commander of an AI logistics swarm during urban flooding in {self._city()}. "
             "Write a concise situation report for human responders: max 5 short bullet points, "
             "plain text, starting each with '- '. Cover hazards, delivery progress, blocked areas, "
             "and one recommended action. Use only this data:\n"
@@ -419,33 +428,40 @@ class CommanderAgent(Agent):
     # ------------------------------------------------------------------ #
     # Public alert (English, Telugu, Urdu)
     # ------------------------------------------------------------------ #
-    async def public_alert(self) -> dict[str, str]:
+    async def public_alert(self) -> dict[str, Any]:
+        """Citizen SMS alert in English plus the city's local languages."""
+        city = self.world.city
+        name = city.name if city else "the city"
+        languages = ["English", *(city.languages if city else ())]
+        emergency = "112" if (city is None or city.country == "India") else "your local emergency number"
         digest = self.state_digest()
         zones = digest["flooded_zones"] + digest["risky_zones"] + digest["forecast_to_flood"]
-        if not zones:
-            return {"source": "rules", **_alert_templates([])}
-        situation = {
-            "flooded": digest["flooded_zones"],
-            "rising": digest["risky_zones"],
-            "forecast": digest["forecast_to_flood"],
-        }
-        prompt = (
-            "Write a public flood safety SMS for residents of Hyderabad, under 300 characters each, "
-            "in English, Telugu (Telugu script) and Urdu (Urdu script). Name the affected areas, tell "
-            "people to move to higher ground, avoid flooded roads and nalas, and call 112 in an "
-            "emergency. Same meaning in all three. Use only this data:\n"
-            f"{json.dumps(situation)}"
-        )
-        raw = await self._generate(prompt, schema=_ALERT_SCHEMA)
-        if raw:
-            try:
-                parsed = json.loads(raw)
-                alert = {k: str(parsed[k])[:600] for k in ("english", "telugu", "urdu")}
-                self.report("alert", "Gemini drafted a trilingual public alert (English, Telugu, Urdu).")
-                return {"source": "gemini", **alert}
-            except (json.JSONDecodeError, KeyError, TypeError):
-                logger.warning("Gemini returned unparseable alert JSON")
-        return {"source": "rules", **_alert_templates(zones)}
+        if zones:
+            situation = {
+                "city": name,
+                "flooded": digest["flooded_zones"],
+                "rising": digest["risky_zones"],
+                "forecast": digest["forecast_to_flood"],
+            }
+            prompt = (
+                f"Write a public flood safety SMS for residents of {name}, under 300 characters each, in "
+                f"{', '.join(languages)} (each in its own script). Name the affected areas, tell people to move "
+                f"to higher ground, avoid flooded roads and drains, and call {emergency} in an emergency. "
+                f"Same meaning in every language. Use only this data:\n{json.dumps(situation)}"
+            )
+            raw = await self._generate(prompt, schema=_ALERT_SCHEMA)
+            if raw:
+                try:
+                    alerts = [
+                        {"language": str(a["language"])[:20], "text": str(a["text"])[:600]}
+                        for a in json.loads(raw)["alerts"]
+                    ]
+                    if alerts:
+                        self.report("alert", f"Gemini drafted a public alert in {', '.join(languages)}.")
+                        return {"source": "gemini", "alerts": alerts}
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    logger.warning("Gemini returned unparseable alert JSON")
+        return {"source": "rules", "alerts": _alert_templates(zones, name, languages, emergency)}
 
 
 def _mentions(words: str, synonym: str) -> bool:
@@ -465,19 +481,25 @@ def _detect_script(text: str) -> str:
     return "English"
 
 
-def _alert_templates(zones: list[str]) -> dict[str, str]:
-    if not zones:
-        return {
-            "english": "No flood alerts for Hyderabad right now. Stay alert to official updates. Emergency: 112.",
-            "telugu": "ప్రస్తుతం హైదరాబాద్‌లో వరద హెచ్చరికలు లేవు. అధికారిక సమాచారం గమనించండి. అత్యవసరం: 112.",
-            "urdu": "اس وقت حیدرآباد میں سیلاب کی کوئی وارننگ نہیں۔ سرکاری اطلاعات پر نظر رکھیں۔ ایمرجنسی: 112۔",
-        }
+def _alert_templates(zones: list[str], city: str, languages: list[str], emergency: str = "112") -> list[dict[str, str]]:
+    """Built-in alert wording (used when Gemini is offline) for the languages we ship templates for."""
     areas = ", ".join(zones[:6])
-    return {
-        "english": f"FLOOD ALERT: {areas}. Move to higher ground, avoid flooded roads and nalas. Emergency: call 112.",
-        "telugu": (f"వరద హెచ్చరిక: {areas}. ఎత్తైన ప్రదేశాలకు వెళ్ళండి, వరద రోడ్లు మరియు నాలాలకు దూరంగా ఉండండి. అత్యవసరం: 112 కి కాల్ చేయండి."),
-        "urdu": (
-            f"سیلاب کی وارننگ: {areas}۔ اونچی جگہ پر جائیں، پانی بھری سڑکوں اور نالوں سے دور رہیں۔ "
-            "ایمرجنسی: 112 پر کال کریں۔"
-        ),
-    }
+    if zones:
+        texts = {
+            "English": f"FLOOD ALERT: {areas}. Move to higher ground, avoid flooded roads and drains. "
+            f"Emergency: call {emergency}.",
+            "Telugu": f"వరద హెచ్చరిక: {areas}. ఎత్తైన ప్రదేశాలకు వెళ్ళండి, వరద రోడ్లు మరియు నాలాలకు దూరంగా ఉండండి. "
+            f"అత్యవసరం: {emergency} కి కాల్ చేయండి.",
+            "Urdu": f"سیلاب کی وارننگ: {areas}۔ اونچی جگہ پر جائیں، پانی بھری سڑکوں اور نالوں سے دور رہیں۔ "
+            f"ایمرجنسی: {emergency} پر کال کریں۔",
+            "Hindi": f"बाढ़ चेतावनी: {areas}। ऊँचे स्थानों पर जाएँ, पानी भरी सड़कों और नालों से दूर रहें। "
+            f"आपातकाल: {emergency} पर कॉल करें।",
+        }
+    else:
+        texts = {
+            "English": f"No flood alerts for {city} right now. Stay alert to official updates. Emergency: {emergency}.",
+            "Telugu": f"ప్రస్తుతం {city}లో వరద హెచ్చరికలు లేవు. అధికారిక సమాచారం గమనించండి. అత్యవసరం: {emergency}.",
+            "Urdu": f"اس وقت {city} میں سیلاب کی کوئی وارننگ نہیں۔ سرکاری اطلاعات پر نظر رکھیں۔ ایمرجنسی: {emergency}۔",
+            "Hindi": f"इस समय {city} में बाढ़ की कोई चेतावनी नहीं है। आधिकारिक सूचनाओं पर ध्यान दें। आपातकाल: {emergency}।",
+        }
+    return [{"language": lang, "text": texts[lang]} for lang in languages if lang in texts]

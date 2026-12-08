@@ -80,7 +80,20 @@ const TILE_URL = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
 const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
 const geo = { shapes: {}, version: -1, provider: "straight" };
-const mapState = { map: null, roads: new Map(), zones: new Map(), storm: null, routes: null, vehicles: new Map(), lastGps: new Map() };
+const mapState = { map: null, roads: new Map(), zones: new Map(), suppliers: [], storm: null, routes: null, vehicles: new Map(), lastGps: new Map() };
+
+function clearMap() {
+  mapState.roads.forEach((line) => line.remove());
+  mapState.zones.forEach((entry) => { entry.circle.remove(); entry.ring.remove(); });
+  mapState.suppliers.forEach((marker) => marker.remove());
+  mapState.vehicles.forEach((entry) => entry.marker.remove());
+  mapState.storm?.remove();
+  mapState.routes?.clearLayers();
+  mapState.roads.clear(); mapState.zones.clear(); mapState.vehicles.clear(); mapState.lastGps.clear();
+  mapState.suppliers = []; mapState.storm = null;
+  state.zones.clear();
+  geo.version = -1; geo.shapes = {};
+}
 
 function initMap() {
   if (!window.L) { $("map").textContent = "Map library failed to load; see the tables below."; return; }
@@ -174,7 +187,9 @@ function drawZones(zones, suppliers) {
       const ring = L.circle(latlng, { radius: 1200, color: "#f5b83d", weight: 2, dashArray: "6 5", fill: false });
       entry = { circle, ring };
       if (supplierZones.has(zone.id)) {
-        L.marker(latlng, { icon: supplierIcon(), keyboard: false, title: supplierZones.get(zone.id) }).addTo(mapState.map);
+        mapState.suppliers.push(
+          L.marker(latlng, { icon: supplierIcon(), keyboard: false, title: supplierZones.get(zone.id) }).addTo(mapState.map),
+        );
       }
       mapState.zones.set(zone.id, entry);
     }
@@ -359,6 +374,8 @@ function initSelects(s) {
     value: `${r.a}|${r.b}`, text: `${zoneName(r.a)} ↔ ${zoneName(r.b)}`,
   })));
   $("sos-zone").replaceChildren(...zoneOptions((z) => z.shelter), ...zoneOptions((z) => !z.shelter));
+  const example = s.zones.find((z) => z.shelter) || s.zones[0];
+  $("nl-text").placeholder = `e.g. Urgent: 300 water bottles and 60 medical kits for the ${example.name} shelter`;
   $("s-supplier").replaceChildren(...s.suppliers.map((sup) => el("option", { value: sup.id, text: sup.name })));
 }
 
@@ -372,6 +389,7 @@ async function render(s) {
     mapState.map?.fitBounds(s.zones.map((z) => [z.lat, z.lon]), { padding: [30, 30] });
   }
   state.lookahead = s.lookahead_minutes;
+  renderCity(s.city);
   renderMode(s.mode);
   renderMetrics(s);
   renderWeather(s.weather_now, s.live_weather);
@@ -396,6 +414,45 @@ function showSitrep(report) {
   const badge = $("sitrep-source");
   badge.hidden = false;
   badge.textContent = report.source === "gemini" ? "Gemini" : "Rule-based";
+}
+
+// ------------------------------------------------------------------ city picker
+function renderCity(city) {
+  if (state.city === city.key) return;
+  const switched = state.city !== undefined;
+  state.city = city.key;
+  $("city-tagline").textContent = city.name;
+  document.title = `ReliefSwarm · ${city.name}`;
+  if (document.activeElement !== $("city-input")) $("city-input").value = city.name;
+  if (switched) { clearMap(); state.initialised = false; }
+}
+
+async function loadCityPicks() {
+  try {
+    const data = await api("/api/cities");
+    $("city-list").replaceChildren(...data.quick_picks.map((name) => el("option", { value: name })));
+  } catch { /* picker still accepts free text */ }
+}
+
+async function changeCity(name) {
+  const overlay = $("map-loading");
+  overlay.hidden = false;
+  overlay.textContent = `Loading ${name}: real areas from OpenStreetMap, ground elevation for flood risk, and real roads…`;
+  try {
+    const res = await api("/api/city", { name });
+    resetView();
+    clearMap();
+    state.initialised = false;
+    state.city = undefined;
+    const where = [res.name, res.region, res.country].filter(Boolean).join(", ");
+    setStatus(`Now operating in ${where}: ${res.areas} areas (${res.source === "curated" ? "curated network" : "built from OpenStreetMap"}).`, "success");
+    await poll();
+  } catch (err) {
+    setStatus(err.message, "error");
+    $("city-input").value = $("city-tagline").textContent;
+  } finally {
+    overlay.hidden = true;
+  }
 }
 
 // ------------------------------------------------------------------ weather now (WMO weather codes)
@@ -696,6 +753,15 @@ function bindForms() {
 
   $("btn-enable-alerts").addEventListener("click", enableAlerts);
 
+  const cityForm = $("city-form");
+  cityForm.addEventListener("submit", withBusy(cityForm.querySelector("button"), async () => {
+    const name = $("city-input").value.trim();
+    if (name.length < 2) { $("city-input").focus(); return; }
+    if (name.toLowerCase() === $("city-tagline").textContent.toLowerCase()) return;
+    if (!window.confirm(`Move the operation to ${name}? Current orders and progress will be cleared.`)) return;
+    await changeCity(name);
+  }));
+
   const mobilizeBtn = $("btn-mobilize");
   mobilizeBtn.addEventListener("click", withBusy(mobilizeBtn, async () => {
     if (!alarm.active) return;
@@ -772,6 +838,7 @@ function resetView() {
 document.addEventListener("DOMContentLoaded", () => {
   document.body.append(el("div", { id: "sr-alerts", className: "visually-hidden", role: "alert" }));
   initMap();
+  loadCityPicks();
   initVoice();
   bindForms();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

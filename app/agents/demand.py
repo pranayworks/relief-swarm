@@ -17,7 +17,6 @@ from collections.abc import Callable
 
 from app.agents.base import Agent
 from app.agents.weather import FLOOD_LEVEL, WARNING_LEVEL
-from app.data import SHELTER_POPULATION
 from app.models import OrderIn
 from app.world import World
 
@@ -35,7 +34,8 @@ class DemandAgent(Agent):
         self._fired: set[tuple[str, str]] = set()
 
     def step(self) -> None:
-        for zone_id, people in SHELTER_POPULATION.items():
+        shelters = self.world.city.shelters if self.world.city else {}
+        for zone_id, people in shelters.items():
             node = self.world.nodes[zone_id]
             if node.hazard >= FLOOD_LEVEL and (zone_id, "flood") not in self._fired:
                 self._fired.update({(zone_id, "flood"), (zone_id, "warning"), (zone_id, "forecast")})

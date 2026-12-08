@@ -150,21 +150,6 @@ SHELTER_POPULATION: dict[str, int] = {
 }
 SHELTERS: tuple[str, ...] = tuple(SHELTER_POPULATION)
 
-# Water bodies drawn on the map: the Musi river (west to east) and Hussain Sagar.
-MUSI_RIVER: list[tuple[float, float]] = [
-    (17.3800, 78.3700),
-    (17.3720, 78.4000),
-    (17.3690, 78.4300),
-    (17.3660, 78.4600),
-    (17.3710, 78.4800),
-    (17.3740, 78.4930),
-    (17.3690, 78.5100),
-    (17.3640, 78.5300),
-    (17.3760, 78.5500),
-    (17.3850, 78.5700),
-]
-HUSSAIN_SAGAR = {"lat": 17.4239, "lon": 78.4738, "radius_km": 1.3}
-
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6371.0
@@ -175,28 +160,30 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def build_nodes(initial_wetness: float = 0.0) -> dict[str, Node]:
+def build_nodes(initial_wetness: float = 0.0, specs: list | None = None) -> dict[str, Node]:
     return {
         n[0]: Node(id=n[0], name=n[1], lat=n[2], lon=n[3], base_flood_risk=n[4], water_level=n[4] * initial_wetness)
-        for n in _NODES
+        for n in (specs or _NODES)
     }
 
 
-def build_edges(nodes: dict[str, Node]) -> list[Edge]:
+def build_edges(nodes: dict[str, Node], specs: list | None = None) -> list[Edge]:
     edges = []
-    for a, b in _EDGES:
+    for a, b in specs or _EDGES:
         na, nb = nodes[a], nodes[b]
         km = round(haversine_km(na.lat, na.lon, nb.lat, nb.lon) * ROAD_FACTOR, 2)
         edges.append(Edge(a=a, b=b, km=km))
     return edges
 
 
-def build_suppliers() -> dict[str, Supplier]:
-    return {s[0]: Supplier(id=s[0], name=s[1], node_id=s[2], stock=dict(s[3])) for s in _SUPPLIERS}
+def build_suppliers(specs: list | None = None) -> dict[str, Supplier]:
+    return {s[0]: Supplier(id=s[0], name=s[1], node_id=s[2], stock=dict(s[3])) for s in (specs or _SUPPLIERS)}
 
 
-def build_vehicles() -> dict[str, Vehicle]:
-    return {v[0]: Vehicle(id=v[0], kind=v[1], capacity=v[2], km_per_tick=v[3], node_id=v[4]) for v in _VEHICLES}
+def build_vehicles(specs: list | None = None) -> dict[str, Vehicle]:
+    return {
+        v[0]: Vehicle(id=v[0], kind=v[1], capacity=v[2], km_per_tick=v[3], node_id=v[4]) for v in (specs or _VEHICLES)
+    }
 
 
 def nearest_node(nodes: dict[str, Node], lat: float, lon: float) -> tuple[str, float]:

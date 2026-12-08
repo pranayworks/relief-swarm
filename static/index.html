@@ -19,9 +19,15 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>ReliefSwarm</h1>
-        <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · Hyderabad urban floods</p>
+        <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · <span id="city-tagline">Hyderabad</span> urban floods</p>
       </div>
     </div>
+    <form id="city-form" class="city-form" role="search" aria-label="Change city" novalidate>
+      <label for="city-input">📍 City</label>
+      <input id="city-input" list="city-list" type="search" maxlength="80" autocomplete="off" placeholder="Search any city…" value="Hyderabad">
+      <datalist id="city-list"></datalist>
+      <button type="submit" class="btn">Go</button>
+    </form>
     <div class="mode-switch" role="group" aria-label="Operating mode">
       <button type="button" class="mode-btn" data-mode="drill" aria-pressed="true">Drill</button>
       <button type="button" class="mode-btn" data-mode="live" aria-pressed="false">Live</button>
@@ -96,7 +102,10 @@
           <h2 id="map-title">Operations map</h2>
           <p class="hint" id="mode-hint">Drill: a cloudburst crosses the city; agents act before and during flooding.</p>
         </div>
-        <div id="map" class="live-map" role="region" aria-label="Live map of Hyderabad: areas, real roads, suppliers and moving vehicles. The same data is in the tables below."></div>
+        <div class="map-wrap">
+          <div id="map-loading" class="map-loading" role="status" aria-live="polite" hidden></div>
+          <div id="map" class="live-map" role="region" aria-label="Live map: areas, real roads, suppliers and moving vehicles. The same data is in the tables below."></div>
+        </div>
         <p class="hint" id="road-source"></p>
         <ul class="legend" aria-label="Map legend">
           <li><span class="sw sw-open" aria-hidden="true"></span>Open road</li>
@@ -114,7 +123,7 @@
           <summary>Zone status table</summary>
           <table class="data-table">
             <caption class="visually-hidden">Hazard level for each zone</caption>
-            <thead><tr><th scope="col">Zone</th><th scope="col">తెలుగు</th><th scope="col">Temp</th><th scope="col">Sky</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Forecast</th><th scope="col">Rain now (mm/h)</th><th scope="col">Rain ahead (mm)</th></tr></thead>
+            <thead><tr><th scope="col">Zone</th><th scope="col">Local name</th><th scope="col">Temp</th><th scope="col">Sky</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Forecast</th><th scope="col">Rain now (mm/h)</th><th scope="col">Rain ahead (mm)</th></tr></thead>
             <tbody id="zone-rows"></tbody>
           </table>
         </details>

@@ -20,16 +20,9 @@ import time
 from typing import Any
 
 from app.agents import CommanderAgent, DemandAgent, DispatchAgent, FleetAgent, RouteAgent, SupplyAgent, WeatherAgent
+from app.cities import CityScenario, hyderabad
 from app.config import Settings
-from app.data import (
-    CITY,
-    DRILL_INITIAL_WETNESS,
-    HUSSAIN_SAGAR,
-    MUSI_RIVER,
-    SHELTER_POPULATION,
-    TELUGU_NAMES,
-    nearest_node,
-)
+from app.data import nearest_node
 from app.models import ITEM_TYPES, Emergency, Order, OrderIn, OrderStatus, Priority, VehiclePhase
 from app.roads import RoadGeometry
 from app.world import World
@@ -50,6 +43,7 @@ class Swarm:
         self.mode = mode or settings.mode
         self.lock = asyncio.Lock()
         self.roads = RoadGeometry()
+        self.city: CityScenario = hyderabad()
         self._build()
 
     @property
@@ -61,7 +55,7 @@ class Swarm:
         return self.settings.seconds_per_tick if self.drill else self.settings.live_seconds_per_tick
 
     def _build(self) -> None:
-        self.world = World.seed(initial_wetness=DRILL_INITIAL_WETNESS if self.drill else 0.0)
+        self.world = World.seed(initial_wetness=self.city.initial_wetness if self.drill else 0.0, city=self.city)
         self.roads.straight(self.world.nodes, self.world.edges)
         self.roads.apply_km(self.world.edges)
         self.weather = WeatherAgent(
@@ -76,9 +70,15 @@ class Swarm:
         self._last_wall = time.monotonic()
         self._sitrep: dict[str, Any] | None = None
         what = "Drill: cloudburst approaching from the south-east." if self.drill else "Live: real weather only."
-        self.world.log("Swarm", "system", f"Swarm online over {CITY}: 7 agents active. {what}")
+        self.world.log("Swarm", "system", f"Swarm online over {self.city.name}: 7 agents active. {what}")
 
     def reset(self) -> None:
+        self._build()
+
+    def set_city(self, city: CityScenario) -> None:
+        """Switch the whole operation to another city (new areas, roads, depots, fleet)."""
+        self.city = city
+        self.roads = RoadGeometry()
         self._build()
 
     def set_mode(self, mode: str) -> None:
@@ -165,7 +165,7 @@ class Swarm:
             raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
         zone_id, km = nearest_node(self.world.nodes, lat, lon)
         if km > GPS_SNAP_KM:
-            raise UnknownZoneError(f"location is {km:.1f} km from the nearest {CITY} zone")
+            raise UnknownZoneError(f"location is {km:.1f} km from the nearest {self.city.name} zone")
         self.fleet.apply_gps(vehicle, lat, lon, zone_id)
         return zone_id
 
@@ -320,7 +320,14 @@ class Swarm:
             round(sum((o.delivered_tick or 0) - o.created_tick for o in done) / len(done), 1) if done else None
         )
         return {
-            "city": CITY,
+            "city": {
+                "key": self.city.key,
+                "name": self.city.name,
+                "region": self.city.region,
+                "country": self.city.country,
+                "source": self.city.source,
+                "languages": list(self.city.languages),
+            },
             "mode": self.mode,
             "tick": w.tick,
             "seconds_per_tick": self.seconds_per_tick,
@@ -329,12 +336,11 @@ class Swarm:
             "live_weather": self.weather.live_status,
             "weather_now": self.weather.city_summary(),
             "storm": {"lat": storm[0], "lon": storm[1]} if storm else None,
-            "water": {"musi": MUSI_RIVER, "hussain_sagar": HUSSAIN_SAGAR},
             "zones": [
                 {
                     "id": n.id,
                     "name": n.name,
-                    "name_te": TELUGU_NAMES.get(n.id, ""),
+                    "name_te": self.city.local_names.get(n.id, ""),
                     "lat": n.lat,
                     "lon": n.lon,
                     "hazard": round(n.hazard, 3),
@@ -342,8 +348,8 @@ class Swarm:
                     "forecast_mm": n.forecast_mm,
                     "live_rain_mm": n.live_rain_mm,
                     "now": self.weather.conditions.get(n.id),
-                    "shelter": n.id in SHELTER_POPULATION,
-                    "population": SHELTER_POPULATION.get(n.id, 0),
+                    "shelter": n.id in self.city.shelters,
+                    "population": self.city.shelters.get(n.id, 0),
                 }
                 for n in w.nodes.values()
             ],

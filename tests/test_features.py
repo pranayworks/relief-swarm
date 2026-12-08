@@ -168,17 +168,20 @@ def test_romanised_hindi_request(world):
     assert draft["priority"] == "high"
 
 
-def test_alert_templates_are_trilingual_and_name_zones():
-    alert = _alert_templates(["Malakpet", "Falaknuma"])
-    assert all("Malakpet" in alert[k] and "112" in alert[k] for k in ("english", "telugu", "urdu"))
-    assert "వరద" in alert["telugu"] and "سیلاب" in alert["urdu"]
+def test_alert_templates_follow_city_languages():
+    alerts = _alert_templates(["Malakpet", "Falaknuma"], "Hyderabad", ["English", "Telugu", "Urdu"])
+    assert [a["language"] for a in alerts] == ["English", "Telugu", "Urdu"]
+    assert all("Malakpet" in a["text"] and "112" in a["text"] for a in alerts)
+    assert "వరద" in alerts[1]["text"] and "سیلاب" in alerts[2]["text"]
+    hindi = _alert_templates([], "Delhi", ["English", "Hindi", "Klingon"])
+    assert [a["language"] for a in hindi] == ["English", "Hindi"]  # no template, no fake text
 
 
 def test_gemini_public_alert(world):
     world.nodes["koti"].water_level = 0.9
-    text = json.dumps({"english": "Flood in Koti", "telugu": "కోఠిలో వరద", "urdu": "کوٹھی میں سیلاب"})
-    alert = asyncio.run(commander_with(world, FakeModels(text=text)).public_alert())
-    assert alert["source"] == "gemini" and alert["telugu"] == "కోఠిలో వరద"
+    payload = {"alerts": [{"language": "English", "text": "Flood in Koti"}, {"language": "Telugu", "text": "కోఠిలో వరద"}]}
+    alert = asyncio.run(commander_with(world, FakeModels(text=json.dumps(payload))).public_alert())
+    assert alert["source"] == "gemini" and alert["alerts"][1]["text"] == "కోఠిలో వరద"
 
 
 # --------------------------------------------------------------------------- #
@@ -196,7 +199,7 @@ def test_mode_switch(client):
     assert client.get("/api/health").json()["mode"] == "drill"
     assert client.post("/api/mode", json={"mode": "live"}).json() == {"mode": "live"}
     state = client.get("/api/state").json()
-    assert state["mode"] == "live" and state["storm"] is None and state["city"] == "Hyderabad"
+    assert state["mode"] == "live" and state["storm"] is None and state["city"]["name"] == "Hyderabad"
     assert client.post("/api/mode", json={"mode": "chaos"}).status_code == 422
 
 
@@ -222,7 +225,7 @@ def test_driver_endpoints(client):
 
 def test_alert_endpoint(client):
     alert = client.post("/api/alert").json()
-    assert {"english", "telugu", "urdu", "source"} <= alert.keys()
+    assert alert["source"] == "rules" and [a["language"] for a in alert["alerts"]] == ["English", "Telugu", "Urdu"]
 
 
 def test_access_codes_protect_actions_when_configured():
