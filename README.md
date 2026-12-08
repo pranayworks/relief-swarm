@@ -9,6 +9,44 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 
 ---
 
+**Live demo:** https://relief-swarm.onrender.com · **Citizen page:** https://relief-swarm.onrender.com/help · **Driver app:** https://relief-swarm.onrender.com/driver
+
+## Chosen vertical
+
+**Problem Statement 02: Autonomous Emergency Response & Supply Chain Logistics Swarm.** The persona is a **city flood control room** (district disaster management / GHMC-style emergency operations centre) that has to keep food, water and medicine flowing to shelters while roads go under water. Two more personas use it: **field drivers** (trucks, vans, boats, drones) and **citizens** who need help, possibly with no internet.
+
+## Approach and logic
+
+ReliefSwarm is a smart, dynamic assistant built as a **swarm of seven agents** that each own one decision and share one world model:
+
+1. **Sense:** WeatherAgent reads live rain and a 3-hour forecast (Open-Meteo) per area and turns it into a flood level (0–1) and a predicted level.
+2. **Anticipate:** DemandAgent raises orders *before* areas flood (pre-positioning) and from shelter population, SOS needs and requests typed or spoken in any language (Gemini parses them into structured orders).
+3. **Decide where from:** SupplyAgent picks the depot that has the stock and is safest to reach, never double-allocating.
+4. **Decide how:** RouteAgent runs a risk-weighted Dijkstra: trucks and vans never enter flooded areas and pay a penalty on wet roads; boats cross water; drones fly over floods and collapsed roads.
+5. **Decide who:** FleetAgent scores every free vehicle by *time-to-deliver per unit* and prefers boats or drones when the destination is taking on water; small urgent loads (insulin, baby milk) go by drone, big loads by road. Every choice comes with a plain-language **"why"**.
+6. **Adapt:** every minute the swarm re-checks routes; if water cuts a vehicle's path it reroutes, hands the job to another team, or raises an emergency.
+7. **Explain and communicate:** CommanderAgent (Gemini 2.5 Flash, with rule-based fallback) writes situation reports and multilingual public alerts.
+
+**Decisions follow the user's context:** the chosen city (any Indian city, with its areas, depots and local languages), the live weather, where each vehicle is (real GPS from the driver app), the stock in each depot, which roads are closed, how many people are in each shelter, and what each citizen ticked as their needs.
+
+## How the solution works
+
+- **Control room** (`/`): live 3D map of vehicles with direction arrows, flood areas, rain radar and replay; an **Incoming from the public** feed with *Send nearest team* / *Nearest volunteer*; chat with citizens and with every team; orders with explanations; shelters with days of water and food left; missing people; volunteers; one-click report download (CSV/JSON) and printable shift report.
+- **Driver app** (`/driver`): direction to the next stop with hazard warnings, live GPS, one-tap replies, proof of delivery (photo, signature, shelter hand-over code), checklist, fatigue reminder, offline queue.
+- **Citizen page** (`/help`): SOS with GPS, photo and ticked needs (water, insulin, baby food, elderly evacuation…), *I'm safe* check-in, nearest shelters, SMS alerts, missing-person finder, volunteer sign-up and chat, in **English, Telugu, Hindi and Urdu**. It **works offline**: the SOS is saved and retried, or sent as a plain SMS (`SOS Koti 5 water insulin`) through a Twilio webhook.
+- **Backend:** FastAPI + Pydantic; the simulation advances one tick per minute (Drill: 1 minute every 2 seconds; Live: real time). All state is in memory for speed; every request is validated.
+
+## Assumptions
+
+- **Area graph, not street graph:** a city is modelled as 12–18 areas (from OpenStreetMap) linked by main roads; real road shapes come from OSRM / Google Routes for display and distances.
+- **Flood level from rainfall:** a simple accumulation-and-drainage model turns rain (mm/h) and terrain height into a 0–1 flood level; 0.8+ is treated as impassable for road vehicles. A real deployment would plug in gauge or IMD/CWC flood data.
+- **Starting fleet and stock** per city (3 trucks, 2 vans, 2 boats, 2 drones; 4–5 depots) are realistic defaults; operators update stock from the dashboard and drivers share real GPS.
+- **Drill mode** compresses time (1 minute = 2 seconds) with a scripted cloudburst so the system can be judged in minutes; **Live mode** uses real weather and real time.
+- **Single control room, single server:** state is in memory (no database) to keep the demo fast and free to host; restarts reset the scenario.
+- **SMS and phone push** need Twilio / ntfy credentials; without them the app runs in preview mode and shows exactly what would be sent.
+- **Gemini is optional:** if no key is set or the API fails, deterministic rule-based fallbacks keep every feature working.
+- **Privacy first:** phone numbers are stored only for call-backs and always shown masked; chats are readable only with the citizen's secret token.
+
 ## Highlights
 
 | Feature | What it does |
@@ -55,7 +93,7 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 | Monitor weather conditions | **WeatherAgent**: Open-Meteo current rain and 3-hour forecast for 18 Hyderabad areas in one batched, cached request; flood levels and predictions per area |
 | Monitor vehicle locations | **FleetAgent**: real GPS from the driver app; vehicles without GPS are estimated along their route |
 | Identify available supplies | **SupplyAgent**: live inventory for 5 suppliers (Kukatpally, FCI Secunderabad, Koti, Gachibowli, LB Nagar), safest-source ranking, no double allocation, low-stock alerts |
-| Determine safe delivery routes | **RouteAgent**: risk-weighted shortest-path search; trucks never enter flooded areas; boats can; closed roads block everyone |
+| Determine safe delivery routes | **RouteAgent**: risk-weighted shortest-path search; trucks never enter flooded areas; boats can; closed roads block everything except cargo drones |
 | Autonomously coordinate relief orders | **DemandAgent** raises orders from forecasts and hazards; **DispatchAgent** works with Supply, Route and Fleet to split orders into trips, loading medical supplies and water first |
 | Collaborative network of AI agents | Agents message each other (`DispatchAgent → FleetAgent: …`), shown live in the activity feed |
 | AI-powered | **CommanderAgent (Gemini)**: multilingual order parsing with structured output, situation reports, trilingual public alerts |
