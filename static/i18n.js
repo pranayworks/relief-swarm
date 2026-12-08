@@ -4,12 +4,52 @@
 const LANGS = { en: "English", te: "తెలుగు", hi: "हिन्दी", ur: "اردو" };
 const RTL = new Set(["ur"]);
 const T = {
+  // ---- control-room dashboard chrome ----
+  "Overview": { te: "అవలోకనం", hi: "अवलोकन", ur: "جائزہ" },
+  "Operations": { te: "కార్యకలాపాలు", hi: "संचालन", ur: "آپریشنز" },
+  "Shelters & public": { te: "ఆశ్రయాలు & ప్రజలు", hi: "आश्रय और जनता", ur: "پناہ گاہیں اور عوام" },
+  "Fleet & supplies": { te: "వాహనాలు & సరఫరాలు", hi: "वाहन और आपूर्ति", ur: "گاڑیاں اور سامان" },
+  "AI & activity": { te: "AI & కార్యకలాపం", hi: "AI और गतिविधि", ur: "AI اور سرگرمی" },
+  "Open in a new tab": { te: "కొత్త ట్యాబ్‌లో తెరవండి", hi: "नए टैब में खोलें", ur: "نئے ٹیب میں کھولیں" },
+  "Driver app": { te: "డ్రైవర్ యాప్", hi: "ड्राइवर ऐप", ur: "ڈرائیور ایپ" },
+  "Citizen help page": { te: "పౌర సహాయ పేజీ", hi: "नागरिक सहायता पेज", ur: "شہری مدد صفحہ" },
+  "How to use": { te: "ఎలా వాడాలి", hi: "कैसे इस्तेमाल करें", ur: "استعمال کا طریقہ" },
+  "Shift report": { te: "షిఫ్ట్ నివేదిక", hi: "शिफ्ट रिपोर्ट", ur: "شفٹ رپورٹ" },
+  "Report data (JSON)": { te: "నివేదిక డేటా (JSON)", hi: "रिपोर्ट डेटा (JSON)", ur: "رپورٹ ڈیٹا (JSON)" },
+  "Dark mode": { te: "డార్క్ మోడ్", hi: "डार्क मोड", ur: "ڈارک موڈ" },
+  "Light mode": { te: "లైట్ మోడ్", hi: "लाइट मोड", ur: "لائٹ موڈ" },
+  "City": { te: "నగరం", hi: "शहर", ur: "شہر" },
+  "Download report": { te: "నివేదిక డౌన్‌లోడ్", hi: "रिपोर्ट डाउनलोड करें", ur: "رپورٹ ڈاؤن لوڈ کریں" },
+  "Notifications": { te: "నోటిఫికేషన్లు", hi: "सूचनाएँ", ur: "اطلاعات" },
+  "Situation report": { te: "పరిస్థితి నివేదిక", hi: "स्थिति रिपोर्ट", ur: "صورتحال رپورٹ" },
+  "Public alert": { te: "ప్రజా హెచ్చరిక", hi: "सार्वजनिक चेतावनी", ur: "عوامی الرٹ" },
+  "Comms": { te: "సమాచారం", hi: "संचार", ur: "رابطہ" },
+  "Collapse all": { te: "అన్నీ మూసివేయండి", hi: "सब बंद करें", ur: "سب بند کریں" },
+  "Reset": { te: "రీసెట్", hi: "रीसेट", ur: "ری سیٹ" },
+  "Incoming from the public": { te: "ప్రజల నుండి వచ్చినవి", hi: "जनता से आए अनुरोध", ur: "عوام کی طرف سے" },
+  "Chat with people": { te: "ప్రజలతో చాట్", hi: "लोगों से चैट", ur: "لوگوں سے چیٹ" },
+  "Live operations map": { te: "ప్రత్యక్ష కార్యకలాపాల మ్యాప్", hi: "लाइव संचालन मानचित्र", ur: "لائیو آپریشن نقشہ" },
+  "Team comms": { te: "బృంద సమాచారం", hi: "टीम संचार", ur: "ٹیم رابطہ" },
+  "Request supplies": { te: "సరఫరాలు కోరండి", hi: "आपूर्ति माँगें", ur: "سامان طلب کریں" },
+  "Shelters": { te: "ఆశ్రయాలు", hi: "आश्रय स्थल", ur: "پناہ گاہیں" },
+  "Volunteers": { te: "వాలంటీర్లు", hi: "स्वयंसेवक", ur: "رضاکار" },
+  "Chat": { te: "చాట్", hi: "चैट", ur: "چیٹ" },
+  "Chat with the control room": { te: "కంట్రోల్ రూమ్‌తో చాట్ చేయండి", hi: "नियंत्रण कक्ष से चैट करें", ur: "کنٹرول روم سے چیٹ کریں" },
+  "Your name": { te: "మీ పేరు", hi: "आपका नाम", ur: "آپ کا نام" },
+  "Your message": { te: "మీ సందేశం", hi: "आपका संदेश", ur: "آپ کا پیغام" },
+  "Start chat": { te: "చాట్ ప్రారంభించండి", hi: "चैट शुरू करें", ur: "چیٹ شروع کریں" },
+  "Send": { te: "పంపండి", hi: "भेजें", ur: "بھیجیں" },
+  "Control room": { te: "కంట్రోల్ రూమ్", hi: "नियंत्रण कक्ष", ur: "کنٹرول روم" },
+  "New reply from the control room.": { te: "కంట్రోల్ రూమ్ నుండి కొత్త సమాధానం.", hi: "नियंत्रण कक्ष से नया जवाब।", ur: "کنٹرول روم سے نیا جواب۔" },
+  "Please write your name and a message.": { te: "దయచేసి మీ పేరు మరియు సందేశం రాయండి.", hi: "कृपया अपना नाम और संदेश लिखें।", ur: "براہ کرم اپنا نام اور پیغام لکھیں۔" },
+  "Chat started. The control room will reply here.": { te: "చాట్ ప్రారంభమైంది. కంట్రోల్ రూమ్ ఇక్కడ సమాధానం ఇస్తుంది.", hi: "चैट शुरू हो गई। नियंत्रण कक्ष यहीं जवाब देगा।", ur: "چیٹ شروع ہو گئی۔ کنٹرول روم یہیں جواب دے گا۔" },
+  "Type a message": { te: "సందేశం టైప్ చేయండి", hi: "संदेश लिखें", ur: "پیغام لکھیں" },
   "Flood help ·": { te: "వరద సహాయం ·", hi: "बाढ़ सहायता ·", ur: "سیلاب مدد ·" },
   "Emergency? Call": { te: "అత్యవసరమా? కాల్ చేయండి", hi: "आपातकाल? कॉल करें", ur: "ایمرجنسی؟ کال کریں" },
   "first.": { te: "ముందుగా.", hi: "पहले।", ur: "پہلے۔" },
   "I need help": { te: "నాకు సహాయం కావాలి", hi: "मुझे मदद चाहिए", ur: "مجھے مدد چاہیے" },
   "I'm safe": { te: "నేను సురక్షితం", hi: "मैं सुरक्षित हूँ", ur: "میں محفوظ ہوں" },
-  "Shelters": { te: "ఆశ్రయాలు", hi: "आश्रय स्थल", ur: "پناہ گاہیں" },
+
   "SMS alerts": { te: "SMS హెచ్చరికలు", hi: "SMS अलर्ट", ur: "SMS الرٹ" },
   "Missing people": { te: "తప్పిపోయిన వారు", hi: "लापता लोग", ur: "لاپتہ افراد" },
   "Volunteer": { te: "స్వచ్ఛంద సేవ", hi: "स्वयंसेवक", ur: "رضاکار" },
@@ -112,7 +152,7 @@ function applyLanguage(lang) {
   document.documentElement.dir = RTL.has(currentLang) ? "rtl" : "ltr";
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest("select, script, style, #msg, #missing-list, #shelter-list")) continue;
+    if (node.parentElement?.closest("select, script, style, #msg, #missing-list, #shelter-list, #chat-log, .feed, .data-table tbody, .incoming-list, .community-list, .event-log")) continue;
     if (!originals.has(node)) originals.set(node, node.nodeValue);
     const source = originals.get(node);
     const key = source.trim();

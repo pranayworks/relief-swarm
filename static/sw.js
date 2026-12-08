@@ -1,7 +1,7 @@
 // Keeps the citizen help page usable with no network: the page and its assets
 // are cached, so a stranded person can still open it, fill in an SOS, and
 // send it by text message or let it retry when any signal comes back.
-const CACHE = "reliefswarm-help-v2";
+const CACHE = "reliefswarm-help-v3";
 const ASSETS = ["/help", "/static/styles.css", "/static/i18n.js", "/static/help.js", "/static/icons.svg"];
 
 self.addEventListener("install", (event) => {

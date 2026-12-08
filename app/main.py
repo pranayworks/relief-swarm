@@ -638,7 +638,7 @@ def create_app(
         try:
             return fn(swarm.world, *args)
         except cm.CommunityError as exc:
-            status = 404 if str(exc).startswith("unknown person") or str(exc).startswith("unknown volunteer") else 422
+            status = 404 if str(exc).startswith(("unknown person", "unknown volunteer", "unknown chat")) else 422
             raise HTTPException(status_code=status, detail=str(exc)) from exc
 
     @app.post("/api/missing", status_code=201)
@@ -696,6 +696,70 @@ def create_app(
         swarm = swarm_of(request)
         async with swarm.lock:
             return cm.volunteer_row(swarm.world, community_call(swarm, cm.release_volunteer, volunteer_id[:20]))
+
+    # ---- citizen chat ------------------------------------------------------
+    def chat_for_citizen(swarm: Swarm, chat_id: str, token: str | None) -> cm.ChatThread:
+        thread = community_call(swarm, cm.get_thread, chat_id[:20])
+        if not cm.check_token(thread, token or ""):
+            raise HTTPException(status_code=403, detail="This chat belongs to someone else.")
+        return thread
+
+    @app.post("/api/chats", status_code=201)
+    async def start_chat(body: cm.ChatStartIn, request: Request) -> dict[str, Any]:
+        """A citizen opens a chat with the control room; keep the token to read replies."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            thread = community_call(swarm, cm.start_chat, body)
+            return {"id": thread.id, "token": thread.token} | cm.thread_view(swarm.world, thread)
+
+    @app.get("/api/chats/{chat_id}")
+    async def read_chat(chat_id: str, request: Request, x_chat_token: str | None = Header(default=None)) -> dict:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            return cm.thread_view(swarm.world, chat_for_citizen(swarm, chat_id, x_chat_token))
+
+    @app.post("/api/chats/{chat_id}/messages", status_code=201)
+    async def citizen_message(
+        chat_id: str, body: cm.ChatPostIn, request: Request, x_chat_token: str | None = Header(default=None)
+    ) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            thread = chat_for_citizen(swarm, chat_id, x_chat_token)
+            cm.citizen_post(swarm.world, thread, body.text)
+            return cm.thread_view(swarm.world, thread)
+
+    @app.post("/api/chats/{chat_id}/reply", dependencies=[Depends(ops_guard)], status_code=201)
+    async def control_reply(chat_id: str, body: cm.ChatPostIn, request: Request) -> dict[str, Any]:
+        """The control room answers a citizen."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            community_call(swarm, cm.control_post, chat_id[:20], body.text)
+            return cm.thread_view(swarm.world, swarm.world.chats[chat_id[:20]])
+
+    @app.post("/api/chats/{chat_id}/read", dependencies=[Depends(ops_guard)])
+    async def mark_chat_read(chat_id: str, request: Request) -> dict[str, Any]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            thread = community_call(swarm, cm.get_thread, chat_id[:20])
+            thread.unread = 0
+            return {"id": thread.id, "unread": 0}
+
+    @app.post("/api/nearest-team", dependencies=[Depends(ops_guard)])
+    async def send_nearest_team(body: cm.CallIn, request: Request) -> dict[str, Any]:
+        """Send the nearest free vehicle team to an area with a task (from the incoming feed)."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            zone = body.zone if body.zone in swarm.world.nodes else None
+            if zone is None:
+                raise HTTPException(status_code=422, detail="unknown area")
+            team = cm.nearest_team(swarm.world, zone)
+            if team is None:
+                raise HTTPException(status_code=409, detail="No team is free right now; it is queued for the next one.")
+            name = swarm.world.nodes[zone].name
+            swarm.world.post("Control", team, f"Go to {name}: {body.task}. Reply when you reach.", kind="alert")
+            swarm.world.log("Swarm", "dispatch", f"{team} sent to {name}: {body.task}.")
+        flush(swarm)
+        return {"team": team, "area": name}
 
     @app.post("/api/safe", status_code=201)
     async def mark_safe(body: SafeIn, request: Request) -> dict[str, str]:

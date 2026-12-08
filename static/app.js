@@ -614,7 +614,7 @@ async function render(s) {
   renderTables(s);
   renderNeeds(s.needs, s.deliveries);
   renderShelters(s.shelters);
-  if (s.community) renderCommunity(s.community);
+  if (s.community) { renderCommunity(s.community); renderIncoming(s.community.incoming); renderChats(s.community.chats); }
   renderRestock(s.restock);
   renderComms(s);
   renderSubscribers(s);
@@ -890,7 +890,7 @@ function notify(title, body, kind = "alert") {
   close.addEventListener("click", () => box.remove());
   box.append(close);
   $("toasts").append(box);
-  while ($("toasts").children.length > 4) $("toasts").firstElementChild.remove();
+  while ($("toasts").children.length > 3) $("toasts").firstElementChild.remove();
   setTimeout(() => box.remove(), 10000);
   if (alarm.enabled && document.hidden && "Notification" in window && Notification.permission === "granted") {
     new Notification(title, { body, silent: true });  // system notification when the tab is in the background
@@ -1003,6 +1003,127 @@ function renderCommunity(c) {
   }) : [el("li", { className: "muted", text: "No volunteers yet. Share the citizen page so people can sign up." })]));
 }
 
+// ------------------------------------------------------------------ incoming from the public + citizen chat
+const INCOMING_ICON = { sos: "alert", order: "package", missing: "users", chat: "headset" };
+const inbox = { seen: new Set(), primed: false };
+const chat = { open: null, threads: [] };
+
+async function sendNearestTeam(item, task) {
+  try {
+    const res = await api("/api/nearest-team", { zone: item.zone, task });
+    notify("Team sent", `${res.team} is going to ${res.area}.`, "info");
+    poll();
+  } catch (err) { notify("No team sent", err.message, "info"); }
+}
+
+async function sendNearestVolunteer(item, task) {
+  try {
+    const list = await api(`/api/volunteers/nearest?zone=${encodeURIComponent(item.zone)}`);
+    if (!list.length) { notify("No volunteer free", "No available volunteer yet. Share the citizen page so people can sign up.", "info"); return; }
+    const res = await api(`/api/volunteers/${encodeURIComponent(list[0].id)}/call`, { task, zone: item.zone });
+    notify("Volunteer called", `${res.name}: ${res.task}`, "info");
+    poll();
+  } catch (err) { setStatus(err.message, "error"); }
+}
+
+function renderIncoming(items) {
+  const fresh = items.filter((i) => !i.done);
+  $("incoming-badge").textContent = `${fresh.length} need action`;
+  const badge = $("badge-overview");
+  if (badge) { badge.hidden = fresh.length === 0; badge.textContent = String(fresh.length); }
+  for (const i of items) {
+    const key = `${i.type}:${i.id}:${i.tick}`;
+    if (inbox.seen.has(key)) continue;
+    inbox.seen.add(key);
+    if (inbox.primed && !i.done) notify(i.title, i.text, i.type === "sos" ? "alert" : "info");
+  }
+  inbox.primed = true;
+  $("incoming-rows").replaceChildren(...(items.length ? items.map((i) => {
+    const actions = el("div", { className: "row" });
+    const task = i.type === "missing" ? `Search for ${i.title.replace("Missing · ", "")}` : i.type === "sos" ? "Respond to SOS" : "Check and help";
+    if (i.type === "chat") {
+      const open = el("button", { type: "button", className: "btn btn-small btn-primary", text: "Open chat" });
+      open.addEventListener("click", () => openChat(i.id));
+      actions.append(open);
+    }
+    if (!i.done || i.type !== "order") {
+      const team = el("button", { type: "button", className: "btn btn-small", text: "Send nearest team" });
+      team.addEventListener("click", () => sendNearestTeam(i, task));
+      const vol = el("button", { type: "button", className: "btn btn-small", text: "Nearest volunteer" });
+      vol.addEventListener("click", () => sendNearestVolunteer(i, task));
+      actions.append(team, vol);
+    }
+    return el("li", { className: `incoming incoming-${i.type}${i.done ? " is-done" : ""}` }, [
+      icon(INCOMING_ICON[i.type] || "bell", "ic"),
+      el("div", { className: "incoming-body" }, [
+        el("strong", { text: i.title }),
+        el("span", { className: "small", text: i.text }),
+        el("span", { className: "muted small", text: `minute ${i.tick}${i.done ? " · handled" : ""}` }),
+        actions,
+      ]),
+    ]);
+  }) : [el("li", { className: "muted", text: "Nothing from the public yet. SOS, missing-person reports and chats appear here." })]));
+}
+
+function renderChats(threads) {
+  chat.threads = threads;
+  const unread = threads.reduce((n, t) => n + t.unread, 0);
+  $("chat-badge").textContent = `${unread} unread`;
+  $("chat-threads").replaceChildren(...(threads.length ? threads.map((t) => {
+    const button = el("button", { type: "button", className: "chat-thread", "aria-pressed": String(chat.open === t.id) }, [
+      el("strong", { text: t.name }),
+      el("span", { className: "muted small", text: t.area }),
+      ...(t.unread ? [el("span", { className: "nav-badge", text: String(t.unread) })] : []),
+    ]);
+    button.addEventListener("click", () => openChat(t.id));
+    return el("li", {}, [button]);
+  }) : [el("li", { className: "muted small", text: "No chats yet. People start one from the Chat tab on the citizen page." })]));
+  if (chat.open) drawThread(threads.find((t) => t.id === chat.open));
+}
+
+function drawThread(thread) {
+  if (!thread) return;
+  $("chat-with").textContent = `${thread.name} · ${thread.area}`;
+  const log = $("chat-log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.replaceChildren(...thread.messages.map((m) => el("li", { className: `bubble ${m.from === "control" ? "mine" : "theirs"}` }, [
+    el("span", { text: m.text }),
+    el("time", { className: "muted", dateTime: m.at, text: new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }),
+  ])));
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+async function openChat(id) {
+  chat.open = id;
+  setView("overview");
+  $("chat-input").disabled = false; $("chat-send").disabled = false;
+  const thread = chat.threads.find((t) => t.id === id);
+  renderChats(chat.threads);
+  if (thread) { $("chat-log").scrollTop = $("chat-log").scrollHeight; }
+  document.querySelector('[data-key="chat"]')?.scrollIntoView({ block: "nearest" });
+  $("chat-input").focus({ preventScroll: true });
+  try { await api(`/api/chats/${encodeURIComponent(id)}/read`, {}); } catch { /* best effort */ }
+}
+
+async function sendChat(text) {
+  if (!chat.open || !text.trim()) return;
+  try {
+    const thread = await api(`/api/chats/${encodeURIComponent(chat.open)}/reply`, { text: text.trim() });
+    $("chat-input").value = "";
+    const i = chat.threads.findIndex((t) => t.id === thread.id);
+    if (i >= 0) chat.threads[i] = thread;
+    drawThread(thread);
+    $("chat-log").scrollTop = $("chat-log").scrollHeight;
+  } catch (err) { setStatus(err.message, "error"); }
+}
+
+function initChat() {
+  $("chat-form").addEventListener("submit", (event) => { event.preventDefault(); sendChat($("chat-input").value); });
+  for (const chip of document.querySelectorAll("#chat-quick [data-say]")) {
+    chip.addEventListener("click", () => (chat.open ? sendChat(chip.dataset.say) : notify("Pick a conversation", "Choose a chat on the left first.", "info")));
+  }
+}
+
 function renderRestock(tips) {
   $("restock-list").replaceChildren(...(tips.length ? tips.map((t) => el("li", {}, [
     el("strong", { text: `Move ${t.qty} ${t.item}` }),
@@ -1057,6 +1178,7 @@ function setView(view) {
   document.querySelectorAll(".panel[data-view]").forEach((p) => { p.hidden = p.dataset.view !== view; });
   document.querySelectorAll("[data-view-btn]").forEach((b) => b.setAttribute("aria-current", b.dataset.viewBtn === view ? "page" : "false"));
   $("view-title").textContent = VIEW_TITLES[view];
+  if (typeof applyLanguage === "function" && currentLang !== "en") applyLanguage(currentLang);
   try { window.localStorage.setItem("reliefswarm.view", view); } catch { /* ignore */ }
   if (view === "overview") setTimeout(() => mapState.map?.resize(), 60);
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1067,7 +1189,7 @@ function applyTheme(theme) {
   const button = $("btn-theme");
   button.setAttribute("aria-pressed", String(theme === "dark"));
   setIcon(button.querySelector("svg"), theme === "dark" ? "sun" : "moon");
-  button.querySelector("span").textContent = theme === "dark" ? "Light mode" : "Dark mode";
+  button.querySelector("span").textContent = typeof t === "function" ? t(theme === "dark" ? "Light mode" : "Dark mode") : (theme === "dark" ? "Light mode" : "Dark mode");
 }
 
 // ------------------------------------------------------------------ how-to-use tour
@@ -1121,6 +1243,15 @@ function initTour() {
   let seen = false;
   try { seen = localStorage.getItem("reliefswarm.toured") === "1"; } catch { /* private mode */ }
   if (!seen) setTimeout(() => showTourStep(0), 1200);
+}
+
+function initLanguage() {
+  let lang = "en";
+  try { lang = localStorage.getItem("reliefswarm.lang") || "en"; } catch { /* private mode */ }
+  $("ui-lang").value = ["en", "te", "hi", "ur"].includes(lang) ? lang : "en";
+  applyLanguage($("ui-lang").value);
+  document.documentElement.dir = "ltr";  // keep the dashboard layout left-to-right; text is translated
+  $("ui-lang").addEventListener("change", () => { applyLanguage($("ui-lang").value); document.documentElement.dir = "ltr"; });
 }
 
 function initViews() {
@@ -1535,6 +1666,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initPanels();
   initViews();
   initTour();
+  initChat();
+  initLanguage();
   initMap();
   loadCityPicks();
   initVoice();

@@ -37,6 +37,7 @@ class World:
     shelter_codes: dict[str, str] = field(default_factory=dict)  # shelter zone -> 4-digit hand-over code
     safe_checkins: dict[str, int] = field(default_factory=dict)  # zone -> people who reported themselves safe
     missing: dict[str, Any] = field(default_factory=dict)  # id -> community.MissingPerson
+    chats: dict[str, Any] = field(default_factory=dict)  # id -> community.ChatThread (tokens never public)
     volunteers: dict[str, Any] = field(default_factory=dict)  # id -> community.Volunteer (phones never public)
     job_started: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick its current job began
     pinged: dict[str, int] = field(default_factory=dict)  # vehicle id -> tick of the last automatic status check

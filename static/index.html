@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/vendor/maplibre/maplibre-gl-csp.js" defer></script>
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -35,6 +36,11 @@
       <li><a class="nav-item" href="/api/report?format=json" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#download"/></svg><span>Report data (JSON)</span></a></li>
     </ul>
     <div class="sidebar-foot">
+      <label for="ui-lang" class="lang-row"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Language</span>
+        <select id="ui-lang" class="compact">
+          <option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option><option value="ur">اردو</option>
+        </select>
+      </label>
       <button type="button" id="btn-theme" class="nav-item" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#moon"/></svg><span>Dark mode</span></button>
     </div>
   </nav>
@@ -85,6 +91,35 @@
     </section>
     <h2 class="view-title" id="view-title">Overview</h2>
     <div class="views">
+      <section data-view="overview" class="panel" data-key="incoming" aria-labelledby="incoming-title">
+        <div class="panel-head"><h2 id="incoming-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Incoming from the public</span></h2><span class="badge" id="incoming-badge">0 new</span></div>
+        <p class="hint">SOS, citizen orders, missing people and chats. Send the nearest team or volunteer in one click.</p>
+        <ul id="incoming-rows" class="incoming-list" aria-live="polite"></ul>
+      </section>
+
+      <section data-view="overview" class="panel" data-key="chat" aria-labelledby="chat-title">
+        <div class="panel-head"><h2 id="chat-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#headset"/></svg><span>Chat with people</span></h2><span class="badge" id="chat-badge">0 unread</span></div>
+        <div class="chat-box">
+          <ul id="chat-threads" class="chat-threads" aria-label="Conversations"></ul>
+          <div class="chat-pane">
+            <p id="chat-with" class="chat-with">Pick a conversation</p>
+            <ol id="chat-log" class="chat-log" aria-live="polite"></ol>
+            <div class="quick" id="chat-quick">
+              <button type="button" class="chip-btn" data-say="Help is on the way. Stay where you are if it is safe.">On the way</button>
+              <button type="button" class="chip-btn" data-say="Please move to the highest floor or roof and stay there.">Go higher</button>
+              <button type="button" class="chip-btn" data-say="Please go to the nearest open shelter. Open the Shelters tab for directions.">Go to shelter</button>
+              <button type="button" class="chip-btn" data-say="Please share your exact location: tap 'Use my location' or tell us a landmark.">Share location</button>
+              <button type="button" class="chip-btn" data-say="How many people are with you, and is anyone injured?">How many?</button>
+            </div>
+            <form id="chat-form" class="composer-row" novalidate>
+              <label for="chat-input" class="visually-hidden">Reply</label>
+              <input id="chat-input" type="text" maxlength="500" placeholder="Type a reply…" disabled>
+              <button type="submit" class="btn btn-primary" id="chat-send" disabled><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#send"/></svg><span>Send</span></button>
+            </form>
+          </div>
+        </div>
+      </section>
+
       <section data-view="overview" class="panel wide map-panel" data-key="map" aria-labelledby="map-title">
         <div class="panel-head">
           <h2 id="map-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#map"/></svg><span>Live operations map</span></h2>

@@ -28,6 +28,7 @@
       <button type="button" role="tab" id="tab-shelter" aria-controls="pane-shelter" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#home"/></svg> Shelters</button>
       <button type="button" role="tab" id="tab-sms" aria-controls="pane-sms" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg> SMS alerts</button>
       <button type="button" role="tab" id="tab-missing" aria-controls="pane-missing" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg> Missing people</button>
+      <button type="button" role="tab" id="tab-chat" aria-controls="pane-chat" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#headset"/></svg> Chat</button>
       <button type="button" role="tab" id="tab-volunteer" aria-controls="pane-volunteer" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg> Volunteer</button>
     </nav>
 
@@ -137,6 +138,28 @@
         <input id="mp-contact" type="tel" inputmode="tel" maxlength="16">
         <button type="submit" class="btn btn-primary"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg> Report missing person</button>
       </form>
+    </section>
+
+    <section id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" class="panel" hidden>
+      <h2>Chat with the control room</h2>
+      <form id="chat-start" class="stack" novalidate>
+        <label for="chat-name">Your name</label>
+        <input id="chat-name" type="text" maxlength="60" autocomplete="name">
+        <label for="chat-zone">Your area</label>
+        <select id="chat-zone"></select>
+        <label for="chat-first">Your message</label>
+        <input id="chat-first" type="text" maxlength="500" placeholder="e.g. Water is rising, 4 people on first floor">
+        <button type="submit" class="btn btn-primary big"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#send"/></svg> Start chat</button>
+      </form>
+      <div id="chat-room" hidden>
+        <p class="hint" id="chat-room-title"></p>
+        <ol id="chat-log" class="chat-log citizen-log" aria-live="polite"></ol>
+        <form id="chat-reply" class="composer-row" novalidate>
+          <label for="chat-text" class="visually-hidden">Your message</label>
+          <input id="chat-text" type="text" maxlength="500" placeholder="Type a message">
+          <button type="submit" class="btn btn-primary"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#send"/></svg> Send</button>
+        </form>
+      </div>
     </section>
 
     <section id="pane-volunteer" role="tabpanel" aria-labelledby="tab-volunteer" class="panel" hidden>

@@ -56,12 +56,49 @@ function locate(label) {
 }
 
 function showTab(name) {
-  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "volunteer"]) {
+  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "chat", "volunteer"]) {
     $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
     $(`pane-${tab}`).hidden = tab !== name;
   }
   if (name === "shelter") loadShelters();
   if (name === "missing") loadMissing();
+  if (name === "chat") refreshChat();
+}
+
+// ---- chat with the control room (the token stays on this phone) ----
+const CHAT_KEY = "reliefswarm.chat";
+let chatSeen = null;
+
+async function chatFetch(path, body) {
+  const mine = load(CHAT_KEY, null);
+  const options = { headers: { "X-Chat-Token": mine?.token || "" } };
+  if (body) { options.method = "POST"; options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't reach the control room.");
+  return data;
+}
+
+function drawChat(thread) {
+  $("chat-start").hidden = true;
+  $("chat-room").hidden = false;
+  $("chat-room-title").textContent = `${thread.name} · ${thread.area}`;
+  const log = $("chat-log");
+  log.replaceChildren(...thread.messages.map((m) => el("li", { className: `bubble ${m.from === "citizen" ? "mine" : "theirs"}` }, [
+    el("span", { text: m.from === "control" ? `${t("Control room")}: ${m.text}` : m.text }),
+    el("time", { className: "muted", dateTime: m.at, text: new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }),
+  ])));
+  log.scrollTop = log.scrollHeight;
+  const replies = thread.messages.filter((m) => m.from === "control").length;
+  if (chatSeen !== null && replies > chatSeen) { say(t("New reply from the control room."), "success"); navigator.vibrate?.(200); }
+  chatSeen = replies;
+}
+
+async function refreshChat() {
+  const mine = load(CHAT_KEY, null);
+  if (!mine || !navigator.onLine) return;
+  try { drawChat(await chatFetch(`/api/chats/${encodeURIComponent(mine.id)}`)); }
+  catch { /* keep the last view; retry on the next tick */ }
 }
 
 async function loadMissing() {
@@ -169,17 +206,38 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) { if (!cached) throw err; state = cached; }
     $("city").textContent = state.city.name;
     const zones = [...state.zones].sort((a, b) => a.name.localeCompare(b.name));
-    for (const id of ["sos-zone", "safe-zone", "zone", "mp-zone", "vol-zone"]) $(id).replaceChildren(...zones.map((z) => el("option", { value: z.id, text: z.name })));
+    for (const id of ["sos-zone", "safe-zone", "zone", "mp-zone", "vol-zone", "chat-zone"]) $(id).replaceChildren(...zones.map((z) => el("option", { value: z.id, text: z.name })));
     $("lang").replaceChildren(...["English", ...state.city.languages].map((l) => el("option", { value: l, text: l })));
     flushQueue();
   } catch { say("Couldn't load areas. Check your connection.", "error"); }
 
-  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "volunteer"]) $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
+  for (const tab of ["sos", "safe", "shelter", "sms", "missing", "chat", "volunteer"]) $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
   if (location.pathname === "/alerts") showTab("sms");
 
   $("sos-gps").addEventListener("click", () => locate("sos-where"));
   $("safe-gps").addEventListener("click", () => locate(null));
   $("shelter-gps").addEventListener("click", async () => { if (await locate(null)) loadShelters(); });
+
+  $("chat-start").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("chat-name").value.trim(), text = $("chat-first").value.trim();
+    if (!name || !text) { say(t("Please write your name and a message."), "error"); return; }
+    try {
+      const res = await chatFetch("/api/chats", { name, zone: $("chat-zone").value, text });
+      store(CHAT_KEY, { id: res.id, token: res.token });
+      drawChat(res);
+      say(t("Chat started. The control room will reply here."), "success");
+    } catch (err) { say(err.message, "error"); }
+  });
+  $("chat-reply").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const mine = load(CHAT_KEY, null), text = $("chat-text").value.trim();
+    if (!mine || !text) return;
+    try { drawChat(await chatFetch(`/api/chats/${encodeURIComponent(mine.id)}/messages`, { text })); $("chat-text").value = ""; }
+    catch (err) { say(err.message, "error"); }
+  });
+  setInterval(refreshChat, 6000);
+  refreshChat();
 
   $("missing-search").addEventListener("submit", (event) => { event.preventDefault(); loadMissing(); });
   $("missing-form").addEventListener("submit", async (event) => {
