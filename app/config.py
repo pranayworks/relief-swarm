@@ -60,7 +60,7 @@ def load_settings() -> Settings:
         use_vertex_ai=_env_bool("GOOGLE_GENAI_USE_VERTEXAI", False),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
         live_weather=_env_bool("LIVE_WEATHER", True),
-        weather_ttl_seconds=_env_float("WEATHER_TTL_SECONDS", 600.0),
+        weather_ttl_seconds=_env_float("WEATHER_TTL_SECONDS", 300.0),
         seconds_per_tick=_env_float("SECONDS_PER_TICK", 2.0),
         max_ticks_per_request=int(_env_float("MAX_TICKS_PER_REQUEST", 30)),
         rate_limit_per_minute=int(_env_float("RATE_LIMIT_PER_MINUTE", 120)),

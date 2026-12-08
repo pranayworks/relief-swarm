@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=1440">
   <meta name="description" content="ReliefSwarm: an AI agent swarm that coordinates emergency supply deliveries during Hyderabad floods.">
   <title>ReliefSwarm · Emergency Logistics Command</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f97316'/%3E%3C/svg%3E">
@@ -53,6 +53,27 @@
         <button type="button" id="btn-ack" class="btn">Acknowledge</button>
       </div>
     </section>
+    <section class="weather-bar" aria-labelledby="wx-title">
+      <h2 id="wx-title" class="visually-hidden">Weather now</h2>
+      <div class="wx-now">
+        <span class="wx-icon" id="wx-icon" aria-hidden="true">⏳</span>
+        <div>
+          <p class="wx-temp"><span id="wx-temp">--</span><span class="wx-unit">°C</span></p>
+          <p class="wx-cond" id="wx-cond">Waiting for live weather…</p>
+        </div>
+      </div>
+      <dl class="wx-details">
+        <div><dt>Feels like</dt><dd id="wx-feels">–</dd></div>
+        <div><dt>Humidity</dt><dd id="wx-humidity">–</dd></div>
+        <div><dt>Wind</dt><dd><span id="wx-wind-arrow" class="wx-arrow" aria-hidden="true">↓</span> <span id="wx-wind">–</span></dd></div>
+        <div><dt>Rain now</dt><dd id="wx-rain">–</dd></div>
+        <div><dt>Cloud cover</dt><dd id="wx-cloud">–</dd></div>
+        <div><dt>Across the city</dt><dd id="wx-range">–</dd></div>
+      </dl>
+      <ol class="wx-outlook" id="wx-outlook" aria-label="Next hours"></ol>
+      <p class="wx-updated" id="wx-updated">Live data: Open-Meteo · refreshed every 5 min</p>
+    </section>
+
     <section class="metrics" aria-labelledby="metrics-title">
       <h2 id="metrics-title" class="visually-hidden">Key metrics</h2>
       <div class="metric"><span class="metric-value" id="m-flooded">0</span><span class="metric-label">Flooded zones</span></div>
@@ -93,7 +114,7 @@
           <summary>Zone status table</summary>
           <table class="data-table">
             <caption class="visually-hidden">Hazard level for each zone</caption>
-            <thead><tr><th scope="col">Zone</th><th scope="col">తెలుగు</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Forecast</th><th scope="col">Rain now (mm/h)</th><th scope="col">Rain ahead (mm)</th></tr></thead>
+            <thead><tr><th scope="col">Zone</th><th scope="col">తెలుగు</th><th scope="col">Temp</th><th scope="col">Sky</th><th scope="col">Hazard</th><th scope="col">Status</th><th scope="col">Forecast</th><th scope="col">Rain now (mm/h)</th><th scope="col">Rain ahead (mm)</th></tr></thead>
             <tbody id="zone-rows"></tbody>
           </table>
         </details>

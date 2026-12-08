@@ -327,6 +327,7 @@ class Swarm:
             "lookahead_minutes": self.weather.lookahead,
             "ai_online": self.commander.ai_online,
             "live_weather": self.weather.live_status,
+            "weather_now": self.weather.city_summary(),
             "storm": {"lat": storm[0], "lon": storm[1]} if storm else None,
             "water": {"musi": MUSI_RIVER, "hussain_sagar": HUSSAIN_SAGAR},
             "zones": [
@@ -340,6 +341,7 @@ class Swarm:
                     "predicted_hazard": n.predicted_hazard,
                     "forecast_mm": n.forecast_mm,
                     "live_rain_mm": n.live_rain_mm,
+                    "now": self.weather.conditions.get(n.id),
                     "shelter": n.id in SHELTER_POPULATION,
                     "population": SHELTER_POPULATION.get(n.id, 0),
                 }

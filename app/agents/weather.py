@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 LIVE_FORECAST_HOURS = 3
+OUTLOOK_HOURS = 6
+CURRENT_FIELDS = (
+    "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,"
+    "cloud_cover,wind_speed_10m,wind_direction_10m,is_day"
+)
 WARNING_LEVEL = 0.5
 FLOOD_LEVEL = 0.8
 
@@ -58,6 +63,9 @@ class WeatherAgent(Agent):
         self._live_forecast_mm: dict[str, float] = {}
         self._forecast_flagged: set[str] = set()
         self.live_status = "pending" if live_fetch else "disabled"
+        self.conditions: dict[str, dict] = {}  # zone id -> current observed weather
+        self.outlook: list[dict] = []  # next hours at the city centre
+        self.observed_at: str | None = None  # observation time reported by the weather service
 
     # ------------------------------------------------------------------ #
     # Drill storm
@@ -92,10 +100,10 @@ class WeatherAgent(Agent):
         params = {
             "latitude": ",".join(f"{n.lat:.4f}" for n in nodes),
             "longitude": ",".join(f"{n.lon:.4f}" for n in nodes),
-            "current": "precipitation,wind_speed_10m",
-            "hourly": "precipitation",
-            "forecast_hours": str(LIVE_FORECAST_HOURS),
-            "timezone": "Asia/Kolkata",
+            "current": CURRENT_FIELDS,
+            "hourly": "precipitation,temperature_2m,precipitation_probability,weather_code",
+            "forecast_hours": str(OUTLOOK_HOURS),
+            "timezone": "auto",
         }
         try:
             if client is None:
@@ -112,6 +120,10 @@ class WeatherAgent(Agent):
                 node.live_wind_kmh = float(current.get("wind_speed_10m") or 0.0)
                 hourly = reading.get("hourly", {}).get("precipitation") or []
                 self._live_forecast_mm[node.id] = float(sum(v or 0.0 for v in hourly[:LIVE_FORECAST_HOURS]))
+                self.conditions[node.id] = _current_conditions(current)
+            centre = readings[self._centre_index(nodes)] if readings else {}
+            self.outlook = _outlook(centre.get("hourly", {}))
+            self.observed_at = centre.get("current", {}).get("time")
             self.live_status = "ok"
             wettest = max(nodes, key=lambda n: n.live_rain_mm + self._live_forecast_mm.get(n.id, 0.0))
             self.report(
@@ -123,6 +135,42 @@ class WeatherAgent(Agent):
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             self.live_status = "unavailable"
             logger.warning("Open-Meteo fetch failed: %s", exc)
+
+    @staticmethod
+    def _centre_index(nodes: list[Node]) -> int:
+        lat = sum(n.lat for n in nodes) / len(nodes)
+        lon = sum(n.lon for n in nodes) / len(nodes)
+        return min(range(len(nodes)), key=lambda i: (nodes[i].lat - lat) ** 2 + (nodes[i].lon - lon) ** 2)
+
+    def city_summary(self) -> dict | None:
+        """City-wide 'weather now': averages across all zones plus the most common sky condition."""
+        if not self.conditions:
+            return None
+        rows = list(self.conditions.values())
+
+        def avg(key: str) -> float | None:
+            values = [r[key] for r in rows if r.get(key) is not None]
+            return round(sum(values) / len(values), 1) if values else None
+
+        codes = [r["code"] for r in rows if r.get("code") is not None]
+        temps = [r["temp_c"] for r in rows if r.get("temp_c") is not None]
+        wettest_id = max(self.conditions, key=lambda k: self.conditions[k].get("rain_mm") or 0)
+        return {
+            "observed_at": self.observed_at,
+            "temp_c": avg("temp_c"),
+            "feels_c": avg("feels_c"),
+            "humidity": avg("humidity"),
+            "wind_kmh": avg("wind_kmh"),
+            "wind_dir": avg("wind_dir"),
+            "rain_mm": avg("rain_mm"),
+            "cloud": avg("cloud"),
+            "code": max(set(codes), key=codes.count) if codes else None,
+            "is_day": rows[0].get("is_day"),
+            "temp_min": min(temps) if temps else None,
+            "temp_max": max(temps) if temps else None,
+            "wettest": self.world.nodes[wettest_id].name,
+            "outlook": self.outlook,
+        }
 
     # ------------------------------------------------------------------ #
     def step(self) -> None:
@@ -178,3 +226,38 @@ class WeatherAgent(Agent):
         node.water_level = severity
         self.report("report", f"Field report: {node.name} hazard set to {severity:.2f}.")
         self._report_crossing(node, before)
+
+
+def _num(value: object) -> float | None:
+    try:
+        return None if value is None else float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _current_conditions(current: dict) -> dict:
+    return {
+        "temp_c": _num(current.get("temperature_2m")),
+        "feels_c": _num(current.get("apparent_temperature")),
+        "humidity": _num(current.get("relative_humidity_2m")),
+        "rain_mm": _num(current.get("precipitation")),
+        "code": int(current["weather_code"]) if current.get("weather_code") is not None else None,
+        "cloud": _num(current.get("cloud_cover")),
+        "wind_kmh": _num(current.get("wind_speed_10m")),
+        "wind_dir": _num(current.get("wind_direction_10m")),
+        "is_day": bool(current.get("is_day", 1)),
+    }
+
+
+def _outlook(hourly: dict) -> list[dict]:
+    times = hourly.get("time") or []
+    return [
+        {
+            "time": t,
+            "temp_c": _num((hourly.get("temperature_2m") or [None] * len(times))[i]),
+            "rain_mm": _num((hourly.get("precipitation") or [None] * len(times))[i]),
+            "rain_chance": _num((hourly.get("precipitation_probability") or [None] * len(times))[i]),
+            "code": (hourly.get("weather_code") or [None] * len(times))[i],
+        }
+        for i, t in enumerate(times[:OUTLOOK_HOURS])
+    ]

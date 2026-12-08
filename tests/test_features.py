@@ -50,7 +50,7 @@ def test_live_forecast_from_open_meteo_raises_predicted_hazard(world):
     dry(world)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert "hourly" in request.url.params and request.url.params["forecast_hours"] == "3"
+        assert "hourly" in request.url.params and request.url.params["forecast_hours"] == "6"
         body = [{"current": {"precipitation": 0}, "hourly": {"precipitation": [40, 40, 40]}} for _ in world.nodes]
         return httpx.Response(200, json=body)
 

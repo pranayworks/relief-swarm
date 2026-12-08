@@ -170,6 +170,7 @@ function drawZones(zones, suppliers) {
     if (!entry) {
       const circle = L.circle(latlng, { radius: 400 }).addTo(mapState.map);
       circle.bindTooltip(zone.name, { permanent: true, direction: "right", className: "zone-tip", offset: [8, 0] });
+      circle.bindPopup("");
       const ring = L.circle(latlng, { radius: 1200, color: "#f5b83d", weight: 2, dashArray: "6 5", fill: false });
       entry = { circle, ring };
       if (supplierZones.has(zone.id)) {
@@ -177,6 +178,7 @@ function drawZones(zones, suppliers) {
       }
       mapState.zones.set(zone.id, entry);
     }
+    entry.circle.setPopupContent(zonePopup(zone));
     entry.circle.setRadius(350 + zone.hazard * 900);
     entry.circle.setStyle({
       color: zone.shelter ? "#f97316" : "#4ea8ff", weight: zone.shelter ? 2.5 : 1,
@@ -267,6 +269,8 @@ function renderTables(s) {
   renderRows("zone-rows", s.zones.map((z) => el("tr", {}, [
     el("th", { scope: "row", text: z.name }),
     el("td", { lang: "te", text: z.name_te }),
+    el("td", { className: "num", text: z.now ? fmt(z.now.temp_c, "°C", 1) : "–" }),
+    el("td", { text: z.now ? `${sky(z.now.code, z.now.is_day).icon} ${sky(z.now.code).text}` : "–" }),
     el("td", { className: "num", text: z.hazard.toFixed(2) }),
     el("td", { text: hazardLabel(z.hazard) }),
     el("td", { text: `${hazardLabel(z.predicted_hazard)} in ${s.lookahead_minutes} min` }),
@@ -367,8 +371,10 @@ async function render(s) {
     mapState.map?.invalidateSize();
     mapState.map?.fitBounds(s.zones.map((z) => [z.lat, z.lon]), { padding: [30, 30] });
   }
+  state.lookahead = s.lookahead_minutes;
   renderMode(s.mode);
   renderMetrics(s);
+  renderWeather(s.weather_now, s.live_weather);
   if (mapState.map) {
     drawStorm(s.storm);
     drawRoads(s.roads);
@@ -390,6 +396,71 @@ function showSitrep(report) {
   const badge = $("sitrep-source");
   badge.hidden = false;
   badge.textContent = report.source === "gemini" ? "Gemini" : "Rule-based";
+}
+
+// ------------------------------------------------------------------ weather now (WMO weather codes)
+const WMO = {
+  0: ["Clear sky", "☀️", "🌙"], 1: ["Mainly clear", "🌤️", "🌙"], 2: ["Partly cloudy", "⛅", "☁️"], 3: ["Overcast", "☁️", "☁️"],
+  45: ["Fog", "🌫️"], 48: ["Freezing fog", "🌫️"], 51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"], 55: ["Heavy drizzle", "🌧️"],
+  56: ["Freezing drizzle", "🌧️"], 57: ["Freezing drizzle", "🌧️"], 61: ["Light rain", "🌦️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"],
+  66: ["Freezing rain", "🌧️"], 67: ["Freezing rain", "🌧️"], 71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
+  77: ["Snow grains", "🌨️"], 80: ["Rain showers", "🌦️"], 81: ["Heavy showers", "🌧️"], 82: ["Violent showers", "⛈️"],
+  85: ["Snow showers", "🌨️"], 86: ["Snow showers", "❄️"], 95: ["Thunderstorm", "⛈️"], 96: ["Thunderstorm, hail", "⛈️"], 99: ["Severe thunderstorm", "⛈️"],
+};
+function sky(code, isDay = true) {
+  const entry = WMO[code];
+  if (!entry) return { text: "–", icon: "🌡️" };
+  return { text: entry[0], icon: !isDay && entry[2] ? entry[2] : entry[1] };
+}
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const fmt = (v, unit, digits = 0) => (v === null || v === undefined ? "–" : `${Number(v).toFixed(digits)}${unit}`);
+
+function renderWeather(now, liveStatus) {
+  if (!now) {
+    $("wx-icon").textContent = liveStatus === "unavailable" ? "⚠️" : "⏳";
+    $("wx-temp").textContent = "--";
+    $("wx-cond").textContent = liveStatus === "unavailable" ? "Live weather unavailable (check internet)" : liveStatus === "disabled" ? "Live weather is switched off" : "Waiting for live weather…";
+    return;
+  }
+  const s = sky(now.code, now.is_day);
+  $("wx-icon").textContent = s.icon;
+  $("wx-temp").textContent = fmt(now.temp_c, "");
+  $("wx-cond").textContent = s.text;
+  $("wx-feels").textContent = fmt(now.feels_c, "°C");
+  $("wx-humidity").textContent = fmt(now.humidity, "%");
+  const dir = now.wind_dir ?? 0;
+  $("wx-wind").textContent = `${fmt(now.wind_kmh, " km/h")} from ${COMPASS[Math.round(dir / 45) % 8]}`;
+  $("wx-wind-arrow").style.transform = `rotate(${dir}deg)`; // arrow points where the wind blows to
+  $("wx-rain").textContent = `${fmt(now.rain_mm, " mm/h", 1)}${now.rain_mm > 0 ? ` · wettest: ${now.wettest}` : ""}`;
+  $("wx-cloud").textContent = fmt(now.cloud, "%");
+  $("wx-range").textContent = `${fmt(now.temp_min, "°", 1)} to ${fmt(now.temp_max, "°C", 1)}`;
+  $("wx-outlook").replaceChildren(...now.outlook.map((h) => {
+    const hs = sky(h.code);
+    const hour = (h.time || "").slice(11, 16);
+    return el("li", {}, [
+      el("span", { className: "h", text: hour }),
+      el("span", { className: "i", text: hs.icon, title: hs.text }),
+      el("span", { className: "t", text: fmt(h.temp_c, "°") }),
+      el("span", { className: "r", text: `💧${fmt(h.rain_chance, "%")}` }),
+    ]);
+  }));
+  const at = now.observed_at ? now.observed_at.replace("T", " ") : "";
+  $("wx-updated").textContent = `Observed ${at} (local) · Open-Meteo · refreshed every 5 min`;
+}
+
+function zonePopup(zone) {
+  const n = zone.now;
+  const lines = [el("strong", { text: `${zone.name}${zone.name_te ? ` · ${zone.name_te}` : ""}` })];
+  if (n) {
+    const s = sky(n.code, n.is_day);
+    lines.push(el("p", { text: `${s.icon} ${s.text}, ${fmt(n.temp_c, "°C", 1)} (feels ${fmt(n.feels_c, "°C")})` }));
+    lines.push(el("p", { text: `Humidity ${fmt(n.humidity, "%")} · wind ${fmt(n.wind_kmh, " km/h")} · rain ${fmt(n.rain_mm, " mm/h", 1)}` }));
+  } else {
+    lines.push(el("p", { text: "No live weather yet." }));
+  }
+  lines.push(el("p", { text: `Flood level: ${hazardLabel(zone.hazard)} (${zone.hazard.toFixed(2)}) · forecast ${hazardLabel(zone.predicted_hazard)} in ${state.lookahead} min` }));
+  if (zone.shelter) lines.push(el("p", { text: `Relief shelter · ~${zone.population} people` }));
+  return el("div", { className: "zone-popup" }, lines);
 }
 
 // ------------------------------------------------------------------ needs board & delivery log

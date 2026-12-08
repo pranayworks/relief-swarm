@@ -84,3 +84,44 @@ def test_demand_agent_raises_each_order_once(world):
     agent.step()
     assert len(placed) == 2 and placed[1].priority == "critical"
     assert set(placed[1].items) == {"medical", "water"}
+
+
+def test_live_weather_now_summary_and_outlook(world):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "temperature_2m" in request.url.params["current"]
+        reading = {
+            "current": {
+                "time": "2026-12-08T12:45",
+                "temperature_2m": 27.0,
+                "apparent_temperature": 29.5,
+                "relative_humidity_2m": 70,
+                "precipitation": 0.4,
+                "weather_code": 61,
+                "cloud_cover": 90,
+                "wind_speed_10m": 14,
+                "wind_direction_10m": 225,
+                "is_day": 1,
+            },
+            "hourly": {
+                "time": [f"2026-12-08T{h}:00" for h in range(13, 19)],
+                "temperature_2m": [27] * 6,
+                "precipitation": [1.0] * 6,
+                "precipitation_probability": [80] * 6,
+                "weather_code": [61] * 6,
+            },
+        }
+        return httpx.Response(200, json=[reading for _ in world.nodes])
+
+    agent = WeatherAgent(world, drill=False, live_fetch=True, ttl_seconds=600)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await agent.refresh_live(client)
+
+    assert agent.city_summary() is None  # nothing shown until real data arrives
+    asyncio.run(run())
+    now = agent.city_summary()
+    assert now["temp_c"] == 27.0 and now["feels_c"] == 29.5 and now["humidity"] == 70.0
+    assert now["code"] == 61 and now["observed_at"] == "2026-12-08T12:45"
+    assert len(now["outlook"]) == 6 and now["outlook"][0]["rain_chance"] == 80.0
+    assert agent.conditions["koti"]["wind_dir"] == 225.0
