@@ -83,7 +83,7 @@ function renderNav(task) {
   const hazards = $("nav-hazards");
   hazards.hidden = !task.route_hazards.length;
   hazards.textContent = task.route_hazards.length
-    ? `⚠️ On your route: ${task.route_hazards.map((h) => `${h.name} (${h.level})`).join(", ")}. Drive carefully.` : "";
+    ? `On your route: ${task.route_hazards.map((h) => `${h.name} (${h.level})`).join(", ")}. Drive carefully.` : "";
   const w = task.weather_here;
   $("nav-weather").textContent = w ? `Weather here: ${w.temp_c ?? "–"}°C, rain ${w.rain_mm ?? 0} mm/h, wind ${w.wind_kmh ?? "–"} km/h` : "";
   $("nav-stats").textContent = `Your shift: ${task.stats.deliveries} deliveries · ${task.stats.km} km`;
@@ -92,7 +92,7 @@ function renderNav(task) {
 function renderDuty(available) {
   const button = $("btn-duty");
   button.setAttribute("aria-pressed", String(available));
-  button.textContent = available ? "🟢 On duty" : "⏸️ Off duty";
+  button.textContent = available ? "On duty" : "Off duty";
   button.className = `btn ${available ? "duty-on" : "duty-off"}`;
 }
 
@@ -212,7 +212,7 @@ function signaturePad() {
 function pickupChecklist() {
   const checks = ["All items counted against the job", "Load secured and covered from rain", "Fuel enough for the trip", "First-aid kit and life jackets on board"];
   const boxes = checks.map((text, i) => el("label", { className: "consent" }, [el("input", { type: "checkbox", id: `chk-${i}` }), document.createTextNode(text)]));
-  const button = el("button", { type: "button", className: "btn btn-primary wide", text: "✅ Confirm pickup", disabled: "" });
+  const button = el("button", { type: "button", className: "btn btn-primary wide", text: "Confirm pickup", disabled: "" });
   const update = () => { if (boxes.every((b) => b.querySelector("input").checked)) button.removeAttribute("disabled"); else button.setAttribute("disabled", ""); };
   boxes.forEach((b) => b.querySelector("input").addEventListener("change", update));
   button.addEventListener("click", confirmArrival);
@@ -240,8 +240,8 @@ function deliveryForm(items) {
       el("label", { for: "d-code", text: "Shelter code (ask the shelter lead)" }),
       el("input", { id: "d-code", type: "text", inputmode: "numeric", maxlength: "4", pattern: "\\d{4}", placeholder: "4 digits" }),
     ]),
-    el("div", { className: "field wide" }, [el("label", { for: "d-photo", text: "📷 Photo of the hand-over" }), photoInput, preview]),
-    el("div", { className: "field wide" }, [el("span", { className: "label-like", text: "✍️ Recipient signature" }), sig.node]),
+    el("div", { className: "field wide" }, [el("label", { for: "d-photo", text: "Photo of the hand-over" }), photoInput, preview]),
+    el("div", { className: "field wide" }, [el("span", { className: "label-like", text: "Recipient signature" }), sig.node]),
     el("div", { className: "field wide" }, [
       el("label", { for: "d-note", text: "Note (people served, problems, anything short)" }),
       el("input", { id: "d-note", type: "text", maxlength: "280" }),
@@ -363,12 +363,12 @@ async function refreshMessages() {
       const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const parts = [
         el("div", { className: "meta" }, [
-          el("span", { className: "who", text: mine ? "You" : m.to === "all" ? "📢 Control → all" : "🎧 Control" }),
+          el("span", { className: "who", text: mine ? "You" : m.to === "all" ? "Control → all" : "Control" }),
           el("span", { text: time }),
         ]),
         el("span", { text: m.text }),
       ];
-      if (m.translation) parts.push(el("span", { className: "tr", text: `🌐 ${m.translation}` }));
+      if (m.translation) parts.push(el("span", { className: "tr", text: `${m.translation}` }));
       return el("li", { className: `msg kind-${m.kind}${mine ? " from-control" : ""}` }, parts);
     }));
     feed.scrollTop = feed.scrollHeight;
@@ -429,7 +429,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("fatigue-ok").addEventListener("click", () => {
     fatigueDismissed = Date.now();
     $("fatigue").hidden = true;
-    sendDriverMessage({ text: "Taking a 15-minute break ☕" });
+    sendDriverMessage({ text: "Taking a 15-minute break" });
   });
   setInterval(() => { if (!document.hidden) refreshMessages(); }, 3000);
   $("setup-form").addEventListener("submit", toggleSharing);

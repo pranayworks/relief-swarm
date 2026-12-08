@@ -12,4 +12,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: pytest
+      - run: pytest --cov=app --cov-report=term --cov-fail-under=85

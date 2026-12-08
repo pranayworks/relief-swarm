@@ -60,6 +60,24 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 | Collaborative network of AI agents | Agents message each other (`DispatchAgent → FleetAgent: …`), shown live in the activity feed |
 | AI-powered | **CommanderAgent (Gemini)**: multilingual order parsing with structured output, situation reports, trilingual public alerts |
 
+## Tech stack
+
+| Layer | Used |
+|---|---|
+| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2, httpx (async) |
+| AI | Google Gemini 2.5 Flash via `google-genai` (AI Studio key or Vertex AI), structured JSON output, rule-based fallbacks |
+| Agents | Weather, Demand, Supply, Dispatch, Route (risk-weighted Dijkstra), Fleet, Commander |
+| Live data | Open-Meteo (weather, forecast, geocoding, elevation), OpenStreetMap Overpass + Photon (city areas), OSRM / Google Routes API (road shapes), RainViewer (radar), Esri (satellite) |
+| Map | MapLibre GL JS with OpenFreeMap 3D vector styles (light, dark, positron, fiord) |
+| Messaging | ntfy phone push, Twilio SMS (preview mode without credentials) |
+| Frontend | Vanilla JS (no framework), one CSS design system with light/dark themes, SVG icon sprite |
+| Quality | pytest + pytest-cov, ruff, GitHub Actions CI |
+| Hosting | Docker, Render (blueprint `render.yaml`), UptimeRobot keep-alive; Cloud Run instructions included |
+
+## Interface
+
+A left sidebar switches between five views: **Overview** (live 3D map, weather, metrics, emergency banner), **Operations** (request supplies by text, voice or pasted list; orders with explanations), **Shelters & public** (field reports and SOS, shelter board with hand-over codes, multilingual alerts and SMS), **Fleet & supplies** (vehicles, depots, restock suggestions) and **AI & activity** (Gemini situation report, swarm event log). Team comms stay docked on the right. Light theme by default; the dark theme is one click in the sidebar and is remembered.
+
 ## Architecture
 
 ```mermaid
@@ -111,8 +129,8 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **133 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
-- **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, WCAG AA contrast, patterns as well as colour on the map, and `prefers-reduced-motion` support.
+- **Testing:** **165 pytest tests in 14 files (95% line coverage)** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security, plus UI smoke tests (every page served with CSP, every icon and static file reference resolves, labelled inputs, no `innerHTML`/inline handlers). CI runs ruff and pytest with a coverage gate on every push: `pytest --cov=app`.
+- **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, light and dark themes with WCAG AA contrast, a single SVG icon set (no emoji in the interface), patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
 

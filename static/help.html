@@ -12,16 +12,16 @@
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-mark" aria-hidden="true"><svg class="ic"><use href="/static/icons.svg#droplet"/></svg></span>
       <div><h1>Flood help · <span id="city">your city</span></h1><p class="tagline">Emergency? Call <a href="tel:112">112</a> first.</p></div>
     </div>
   </header>
   <main id="main" tabindex="-1" class="driver-main">
     <nav class="help-tabs" role="tablist" aria-label="What do you need?">
-      <button type="button" role="tab" id="tab-sos" aria-controls="pane-sos" aria-selected="true" class="help-tab sos">🆘 I need help</button>
-      <button type="button" role="tab" id="tab-safe" aria-controls="pane-safe" aria-selected="false" class="help-tab">✅ I'm safe</button>
-      <button type="button" role="tab" id="tab-shelter" aria-controls="pane-shelter" aria-selected="false" class="help-tab">🏠 Shelters</button>
-      <button type="button" role="tab" id="tab-sms" aria-controls="pane-sms" aria-selected="false" class="help-tab">📱 SMS alerts</button>
+      <button type="button" role="tab" id="tab-sos" aria-controls="pane-sos" aria-selected="true" class="help-tab sos"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg> I need help</button>
+      <button type="button" role="tab" id="tab-safe" aria-controls="pane-safe" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check"/></svg> I'm safe</button>
+      <button type="button" role="tab" id="tab-shelter" aria-controls="pane-shelter" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#home"/></svg> Shelters</button>
+      <button type="button" role="tab" id="tab-sms" aria-controls="pane-sms" aria-selected="false" class="help-tab"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg> SMS alerts</button>
     </nav>
 
     <p id="msg" class="form-status" role="status" aria-live="polite"></p>
@@ -29,7 +29,7 @@
     <section id="pane-sos" role="tabpanel" aria-labelledby="tab-sos" class="panel">
       <h2>Send an SOS to the rescue control room</h2>
       <form id="sos" class="stack" novalidate>
-        <button type="button" class="btn" id="sos-gps">📍 Use my location</button>
+        <button type="button" class="btn" id="sos-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Use my location</button>
         <p class="hint" id="sos-where">Or choose your area:</p>
         <label for="sos-zone" class="visually-hidden">Your area</label>
         <select id="sos-zone"></select>
@@ -39,7 +39,7 @@
         <input id="sos-text" type="text" maxlength="280" placeholder="e.g. water entering house, elderly person, no food">
         <label for="sos-photo">Photo (optional)</label>
         <input id="sos-photo" type="file" accept="image/*" capture="environment">
-        <button type="submit" class="btn btn-danger big">🆘 Send SOS</button>
+        <button type="submit" class="btn btn-danger big"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg> Send SOS</button>
       </form>
     </section>
 
@@ -47,18 +47,18 @@
       <h2>Tell responders you're safe</h2>
       <p class="hint">This helps rescuers focus on people who still need help.</p>
       <form id="safe" class="stack" novalidate>
-        <button type="button" class="btn" id="safe-gps">📍 Use my location</button>
+        <button type="button" class="btn" id="safe-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Use my location</button>
         <label for="safe-zone">Or choose your area</label>
         <select id="safe-zone"></select>
         <label for="safe-people">People with you who are safe</label>
         <input id="safe-people" type="number" min="1" max="500" value="1" inputmode="numeric">
-        <button type="submit" class="btn btn-primary big">✅ We are safe</button>
+        <button type="submit" class="btn btn-primary big"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check"/></svg> We are safe</button>
       </form>
     </section>
 
     <section id="pane-shelter" role="tabpanel" aria-labelledby="tab-shelter" class="panel" hidden>
       <h2>Nearest relief shelters</h2>
-      <button type="button" class="btn" id="shelter-gps">📍 Sort by distance from me</button>
+      <button type="button" class="btn" id="shelter-gps"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg> Sort by distance from me</button>
       <ol id="shelter-list" class="shelter-list"></ol>
     </section>
 

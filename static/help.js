@@ -48,7 +48,7 @@ function locate(label) {
     say("Getting your location…");
     navigator.geolocation.getCurrentPosition((pos) => {
       here.lat = pos.coords.latitude; here.lon = pos.coords.longitude;
-      if (label) $(label).textContent = `📍 Location found (±${Math.round(pos.coords.accuracy)} m). Area chosen automatically.`;
+      if (label) $(label).textContent = `Location found (±${Math.round(pos.coords.accuracy)} m). Area chosen automatically.`;
       say("Location found.", "success");
       resolve(true);
     }, () => { say("Location not available: choose your area instead.", "error"); resolve(false); }, { enableHighAccuracy: true, timeout: 15000 });
@@ -70,7 +70,7 @@ async function loadShelters() {
     $("shelter-list").replaceChildren(...rows.map((r) => el("li", { className: r.status.startsWith("flooded") ? "closed" : "" }, [
       el("strong", { text: r.name }),
       el("span", { text: ` · ${r.status}${r.km !== null ? ` · ${r.km} km` : ""}` }),
-      ...(r.status.startsWith("flooded") ? [] : [el("a", { className: "btn", href: r.directions, target: "_blank", rel: "noopener", text: "🧭 Directions" })]),
+      ...(r.status.startsWith("flooded") ? [] : [el("a", { className: "btn", href: r.directions, target: "_blank", rel: "noopener", text: "Directions" })]),
     ])));
   } catch { say("Couldn't load shelters.", "error"); }
 }

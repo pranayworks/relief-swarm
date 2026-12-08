@@ -17,6 +17,16 @@ const MODE_HINT = {
 };
 
 const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+function icon(name, cls = "ic") {
+  const node = document.createElementNS(SVG_NS, "svg");
+  node.setAttribute("class", cls);
+  node.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `/static/icons.svg#${name}`);
+  node.append(use);
+  return node;
+}
 const state = { zones: new Map(), roads: [], initialised: false, lastAlertTick: -1, mode: null };
 
 // ------------------------------------------------------------------ helpers
@@ -88,7 +98,7 @@ function initMap() {
   if (!window.maplibregl) { $("map").textContent = "Map library failed to load; see the tables below."; return; }
   maplibregl.setWorkerUrl("/static/vendor/maplibre/maplibre-gl-csp-worker.js");
   const map = new maplibregl.Map({
-    container: "map", style: `${STYLE_BASE}liberty`, center: [78.46, 17.405], zoom: 11.2,
+    container: "map", style: `${STYLE_BASE}${document.documentElement.dataset.theme === "dark" ? "dark" : "liberty"}`, center: [78.46, 17.405], zoom: 11.2,
     pitch: 55, bearing: -12, attributionControl: { compact: true }, maxPitch: 75,
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
@@ -492,7 +502,7 @@ function renderTables(s) {
     el("th", { scope: "row", text: z.name }),
     el("td", { lang: "te", text: z.name_te }),
     el("td", { className: "num", text: z.now ? fmt(z.now.temp_c, "°C", 1) : "–" }),
-    el("td", { text: z.now ? `${sky(z.now.code, z.now.is_day).icon} ${sky(z.now.code).text}` : "–" }),
+    el("td", { text: z.now ? sky(z.now.code).text : "–" }),
     el("td", { className: "num", text: z.hazard.toFixed(2) }),
     el("td", { text: hazardLabel(z.hazard) }),
     el("td", { text: `${hazardLabel(z.predicted_hazard)} in ${s.lookahead_minutes} min` }),
@@ -677,7 +687,7 @@ async function changeCity(name, country) {
     clearInterval(tick);
     // Show the reason where the operator is looking: on the map, until dismissed.
     overlay.replaceChildren(
-      el("p", { text: `❌ Couldn't switch to ${name}. ${err.message}` }),
+      el("p", { text: `Couldn't switch to ${name}. ${err.message}` }),
       el("p", { className: "muted", text: `Still operating in ${$("city-tagline").textContent}.` }),
     );
     const retry = el("button", { type: "button", className: "btn btn-primary", text: `Try ${name} again` });
@@ -709,12 +719,15 @@ function selectVehicle(id) {
 
 function renderFleetBoard(s) {
   $("fleet-areas").replaceChildren(...s.fleet_board.map((row) => {
-    const parts = [["truck", "🚚"], ["van", "🚐"], ["boat", "🚤"]].filter(([k]) => row[k]).map(([k, icon]) => `${icon}${row[k]}`);
-    return el("li", { title: row.vehicles.join(", "), text: `${row.name}: ${parts.join(" ")}` });
+    const kinds = ["truck", "van", "boat"].filter((k) => row[k]);
+    return el("li", { title: row.vehicles.join(", ") }, [
+      el("span", { className: "fa-name", text: row.name }),
+      ...kinds.flatMap((k) => [icon(k, "ic ic-sm"), el("b", { text: String(row[k]) })]),
+    ]);
   }));
   if (!$("msg-to").dataset.ready || $("msg-to").options.length !== s.vehicles.length + 1) {
     const keep = $("msg-to").value;
-    $("msg-to").replaceChildren(el("option", { value: "all", text: "📢 All teams" }),
+    $("msg-to").replaceChildren(el("option", { value: "all", text: "All teams" }),
       ...s.vehicles.map((v) => el("option", { value: v.id, text: `${v.id} (${v.kind})` })));
     $("msg-to").value = keep || "all";
     $("msg-to").dataset.ready = "1";
@@ -726,7 +739,7 @@ function renderFleetBoard(s) {
     const eta = v.eta_min !== null && v.eta_min !== undefined ? ` · ETA ${v.eta_min}′` : "";
     const task = !v.available ? "⏸️ Off duty" : v.target ? `${PHASE_TEXT[v.phase]} → ${zoneName(v.target)}${dirText}${eta}` : `Idle at ${zoneName(v.zone)}`;
     const button = el("button", { type: "button", className: "veh-chip", "data-id": v.id, "aria-pressed": String(comms.selected === v.id) }, [
-      el("b", {}, [el("span", { className: `dot ${!v.available ? "off" : cut ? "cut" : v.phase}`, "aria-hidden": "true" }), document.createTextNode(`${v.id}${v.gps ? " 📍" : ""}${mapState.follow === v.id ? " · following" : ""}`)]),
+      el("b", {}, [el("span", { className: `dot ${!v.available ? "off" : cut ? "cut" : v.phase}`, "aria-hidden": "true" }), document.createTextNode(`${v.id}${v.gps ? " · GPS" : ""}${mapState.follow === v.id ? " · following" : ""}`)]),
       el("span", { className: "sub", text: task }),
       el("span", { className: "sub", text: `${zoneName(v.zone)} · ${heard}` }),
     ]);
@@ -749,11 +762,12 @@ function renderFeed(messages) {
     const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const to = m.to === "all" ? "everyone" : m.to;
     const meta = el("div", { className: "meta" }, [
-      el("span", {}, [el("span", { className: "who", text: m.from === "Control" ? "🎧 Control" : `🚚 ${m.from}` }), document.createTextNode(` → ${to}`)]),
+      el("span", { className: "who-line" }, [icon(m.from === "Control" ? "headset" : "truck", "ic ic-sm"),
+        el("span", { className: "who", text: m.from === "Control" ? "Control" : m.from }), document.createTextNode(` → ${to}`)]),
       el("span", { text: `${time} · ${m.tick}′${m.from === "Control" && m.to !== "all" ? (m.seen ? " ✓✓" : " ✓") : ""}` }),
     ]);
     const body = [meta, el("span", { text: m.text })];
-    if (m.translation) body.push(el("span", { className: "tr", text: `🌐 ${m.translation}` }));
+    if (m.translation) body.push(el("span", { className: "tr", text: `Translation: ${m.translation}` }));
     return el("li", { className: `msg kind-${m.kind}${m.from === "Control" ? " from-control" : ""}` }, body);
   });
   feed.replaceChildren(...(items.length ? items : [el("li", { className: "muted", text: "No messages yet." })]));
@@ -779,30 +793,31 @@ function renderComms(s) {
 
 // ------------------------------------------------------------------ weather now (WMO weather codes)
 const WMO = {
-  0: ["Clear sky", "☀️", "🌙"], 1: ["Mainly clear", "🌤️", "🌙"], 2: ["Partly cloudy", "⛅", "☁️"], 3: ["Overcast", "☁️", "☁️"],
-  45: ["Fog", "🌫️"], 48: ["Freezing fog", "🌫️"], 51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"], 55: ["Heavy drizzle", "🌧️"],
-  56: ["Freezing drizzle", "🌧️"], 57: ["Freezing drizzle", "🌧️"], 61: ["Light rain", "🌦️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"],
-  66: ["Freezing rain", "🌧️"], 67: ["Freezing rain", "🌧️"], 71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
-  77: ["Snow grains", "🌨️"], 80: ["Rain showers", "🌦️"], 81: ["Heavy showers", "🌧️"], 82: ["Violent showers", "⛈️"],
-  85: ["Snow showers", "🌨️"], 86: ["Snow showers", "❄️"], 95: ["Thunderstorm", "⛈️"], 96: ["Thunderstorm, hail", "⛈️"], 99: ["Severe thunderstorm", "⛈️"],
+  0: ["Clear sky", "sun", "moon"], 1: ["Mainly clear", "sun", "moon"], 2: ["Partly cloudy", "cloud-sun", "cloud"], 3: ["Overcast", "cloud"],
+  45: ["Fog", "fog"], 48: ["Freezing fog", "fog"], 51: ["Light drizzle", "rain"], 53: ["Drizzle", "rain"], 55: ["Heavy drizzle", "rain"],
+  56: ["Freezing drizzle", "rain"], 57: ["Freezing drizzle", "rain"], 61: ["Light rain", "rain"], 63: ["Rain", "rain"], 65: ["Heavy rain", "rain"],
+  66: ["Freezing rain", "rain"], 67: ["Freezing rain", "rain"], 71: ["Light snow", "snow"], 73: ["Snow", "snow"], 75: ["Heavy snow", "snow"],
+  77: ["Snow grains", "snow"], 80: ["Rain showers", "rain"], 81: ["Heavy showers", "rain"], 82: ["Violent showers", "storm"],
+  85: ["Snow showers", "snow"], 86: ["Snow showers", "snow"], 95: ["Thunderstorm", "storm"], 96: ["Thunderstorm, hail", "storm"], 99: ["Severe thunderstorm", "storm"],
 };
 function sky(code, isDay = true) {
   const entry = WMO[code];
-  if (!entry) return { text: "–", icon: "🌡️" };
+  if (!entry) return { text: "–", icon: "cloud" };
   return { text: entry[0], icon: !isDay && entry[2] ? entry[2] : entry[1] };
 }
+function setIcon(svgNode, name) { svgNode.querySelector("use").setAttribute("href", `/static/icons.svg#${name}`); }
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const fmt = (v, unit, digits = 0) => (v === null || v === undefined ? "–" : `${Number(v).toFixed(digits)}${unit}`);
 
 function renderWeather(now, liveStatus) {
   if (!now) {
-    $("wx-icon").textContent = liveStatus === "unavailable" ? "⚠️" : "⏳";
+    setIcon($("wx-icon"), liveStatus === "unavailable" ? "alert" : "cloud");
     $("wx-temp").textContent = "--";
     $("wx-cond").textContent = liveStatus === "unavailable" ? "Live weather unavailable (check internet)" : liveStatus === "disabled" ? "Live weather is switched off" : "Waiting for live weather…";
     return;
   }
   const s = sky(now.code, now.is_day);
-  $("wx-icon").textContent = s.icon;
+  setIcon($("wx-icon"), s.icon);
   $("wx-temp").textContent = fmt(now.temp_c, "");
   $("wx-cond").textContent = s.text;
   $("wx-feels").textContent = fmt(now.feels_c, "°C");
@@ -818,9 +833,9 @@ function renderWeather(now, liveStatus) {
     const hour = (h.time || "").slice(11, 16);
     return el("li", {}, [
       el("span", { className: "h", text: hour }),
-      el("span", { className: "i", text: hs.icon, title: hs.text }),
+      el("span", { className: "i", title: hs.text }, [icon(hs.icon, "ic ic-md")]),
       el("span", { className: "t", text: fmt(h.temp_c, "°") }),
-      el("span", { className: "r", text: `💧${fmt(h.rain_chance, "%")}` }),
+      el("span", { className: "r" }, [icon("droplet", "ic ic-xs"), document.createTextNode(fmt(h.rain_chance, "%"))]),
     ]);
   }));
   const at = now.observed_at ? now.observed_at.replace("T", " ") : "";
@@ -832,7 +847,7 @@ function zonePopup(zone) {
   const lines = [el("strong", { text: `${zone.name}${zone.name_te ? ` · ${zone.name_te}` : ""}` })];
   if (n) {
     const s = sky(n.code, n.is_day);
-    lines.push(el("p", { text: `${s.icon} ${s.text}, ${fmt(n.temp_c, "°C", 1)} (feels ${fmt(n.feels_c, "°C")})` }));
+    lines.push(el("p", { text: `${s.text}, ${fmt(n.temp_c, "°C", 1)} (feels ${fmt(n.feels_c, "°C")})` }));
     lines.push(el("p", { text: `Humidity ${fmt(n.humidity, "%")} · wind ${fmt(n.wind_kmh, " km/h")} · rain ${fmt(n.rain_mm, " mm/h", 1)}` }));
   } else {
     lines.push(el("p", { text: "No live weather yet." }));
@@ -854,9 +869,9 @@ function renderNeeds(needs, deliveries) {
     el("span", { className: "ev-agent", text: d.vehicle }),
     el("span", { className: "ev-msg" }, [
       document.createTextNode(`${fmtItems(d.items)} → ${d.to} (from ${d.from}, ${d.order})${d.note ? ` · “${d.note}”` : ""} `),
-      ...(d.verified === true ? [el("span", { className: "proof ok", text: "✅ code" })] : d.verified === false ? [el("span", { className: "proof bad", text: "⚠️ wrong code" })] : []),
-      ...(d.photo ? [el("a", { className: "proof", href: d.photo, target: "_blank", rel: "noopener", text: "📷 photo" })] : []),
-      ...(d.signature ? [el("a", { className: "proof", href: d.signature, target: "_blank", rel: "noopener", text: "✍️ signature" })] : []),
+      ...(d.verified === true ? [el("span", { className: "proof ok", text: "Code verified" })] : d.verified === false ? [el("span", { className: "proof bad", text: "Wrong code" })] : []),
+      ...(d.photo ? [el("a", { className: "proof", href: d.photo, target: "_blank", rel: "noopener", text: "Photo" })] : []),
+      ...(d.signature ? [el("a", { className: "proof", href: d.signature, target: "_blank", rel: "noopener", text: "Signature" })] : []),
     ]),
   ])) : [el("li", { className: "muted", text: "No deliveries reported yet." })]));
 }
@@ -893,7 +908,7 @@ function enableAlerts() {
   if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
   const button = $("btn-enable-alerts");
   button.setAttribute("aria-pressed", "true");
-  button.textContent = "🔔 Siren & alerts on";
+  button.querySelector("span").textContent = "Siren on";
   playSiren(); // short test so the operator knows the sound works
 }
 
@@ -904,7 +919,7 @@ function handleEmergencies(emergencies) {
     alarm.seen.add(e.id);
     if (!state.initialised || e.acknowledged) continue; // don't replay history on page load
     if (alarm.enabled && "Notification" in window && Notification.permission === "granted") {
-      new Notification(`🚨 Emergency: ${e.zone_name}`, { body: e.message, tag: e.id, requireInteraction: true });
+      new Notification(`EMERGENCY: ${e.zone_name}`, { body: e.message, tag: e.id, requireInteraction: true });
     }
     navigator.vibrate?.([400, 200, 400]);
   }
@@ -917,13 +932,13 @@ function handleEmergencies(emergencies) {
   const top = open[0];
   alarm.active = top;
   banner.hidden = false;
-  $("emg-title").textContent = `🚨 EMERGENCY · ${top.zone_name}`;
+  $("emg-title").textContent = `EMERGENCY · ${top.zone_name}`;
   $("emg-message").textContent = `${top.message} (minute ${top.tick}, ${top.kind})`;
   const photoLink = $("emg-photo");
   photoLink.hidden = !top.photo;
   if (top.photo) photoLink.href = top.photo;
   $("emg-more").textContent = open.length > 1 ? `+${open.length - 1} more open: ${open.slice(1, 5).map((e) => e.zone_name).join(", ")}` : "";
-  $("btn-mobilize").textContent = top.mobilized ? "Teams mobilised ✓ (send more)" : `Mobilise all teams to ${top.zone_name}`;
+  $("btn-mobilize").textContent = top.mobilized ? "Teams mobilised · send more" : `Mobilise all teams to ${top.zone_name}`;
   if (alarm.enabled && !alarm.timer) { playSiren(); alarm.timer = setInterval(playSiren, 6000); }
 }
 
@@ -983,7 +998,57 @@ function setPanel(section, open, { save = true } = {}) {
 
 function openPanel(key) {
   const section = document.querySelector(`.panel[data-key="${key}"]`);
-  if (section) { setPanel(section, true); section.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+  if (!section) return;
+  setView(section.dataset.view);
+  setPanel(section, true);
+  section.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ------------------------------------------------------------------ pages (sidebar) & theme
+const VIEW_TITLES = { overview: "Overview", operations: "Operations", public: "Shelters & public", fleet: "Fleet & supplies", insights: "AI & activity" };
+
+function setView(view) {
+  if (!VIEW_TITLES[view]) view = "overview";
+  document.querySelectorAll(".panel[data-view]").forEach((p) => { p.hidden = p.dataset.view !== view; });
+  document.querySelectorAll("[data-view-btn]").forEach((b) => b.setAttribute("aria-current", b.dataset.viewBtn === view ? "page" : "false"));
+  $("view-title").textContent = VIEW_TITLES[view];
+  try { window.localStorage.setItem("reliefswarm.view", view); } catch { /* ignore */ }
+  if (view === "overview") setTimeout(() => mapState.map?.resize(), 60);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const button = $("btn-theme");
+  button.setAttribute("aria-pressed", String(theme === "dark"));
+  setIcon(button.querySelector("svg"), theme === "dark" ? "sun" : "moon");
+  button.querySelector("span").textContent = theme === "dark" ? "Light mode" : "Dark mode";
+}
+
+function initViews() {
+  document.querySelectorAll("[data-view-btn]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.viewBtn)));
+  let view = "overview";
+  let theme = "light";
+  try {
+    view = window.localStorage.getItem("reliefswarm.view") || view;
+    theme = window.localStorage.getItem("reliefswarm.theme") || theme;
+  } catch { /* ignore */ }
+  const bar = document.querySelector(".topbar");
+  const syncBar = () => document.documentElement.style.setProperty("--topbar-h", `${bar.offsetHeight}px`);
+  if (bar) { syncBar(); if (window.ResizeObserver) new ResizeObserver(syncBar).observe(bar); }
+  applyTheme(theme);
+  $("map-style").value = theme === "dark" ? "dark" : "liberty";
+  setView(view);
+  $("btn-theme").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { window.localStorage.setItem("reliefswarm.theme", next); } catch { /* ignore */ }
+    const select = $("map-style");
+    if (["liberty", "dark", "positron"].includes(select.value)) {
+      select.value = next === "dark" ? "dark" : "liberty";
+      setMapStyle(select.value);
+    }
+  });
 }
 
 function initPanels() {
@@ -1057,9 +1122,9 @@ function initVoice() {
       setStatus("Heard you. Press “Parse with Gemini” to turn it into an order.", "success");
     };
     recognition.onerror = (event) => setStatus(`Voice input error: ${event.error}`, "error");
-    recognition.onend = () => { recognition = null; button.setAttribute("aria-pressed", "false"); button.textContent = "🎤 Speak"; };
+    recognition.onend = () => { recognition = null; button.setAttribute("aria-pressed", "false"); button.querySelector("span").textContent = "Speak"; };
     button.setAttribute("aria-pressed", "true");
-    button.textContent = "■ Stop";
+    button.querySelector("span").textContent = "Stop";
     setStatus("Listening…");
     recognition.start();
   });
@@ -1075,8 +1140,8 @@ function initDictation(button, target, lang) {
     rec = new Recognition();
     rec.lang = lang();
     rec.onresult = (e) => { target.value = `${target.value} ${e.results[0][0].transcript}`.trim(); };
-    rec.onend = () => { rec = null; button.textContent = "🎤"; };
-    button.textContent = "■";
+    rec.onend = () => { rec = null; button.classList.remove("recording"); };
+    button.classList.add("recording");
     rec.start();
   });
 }
@@ -1370,6 +1435,7 @@ function resetView() {
 document.addEventListener("DOMContentLoaded", () => {
   document.body.append(el("div", { id: "sr-alerts", className: "visually-hidden", role: "alert" }));
   initPanels();
+  initViews();
   initMap();
   loadCityPicks();
   initVoice();

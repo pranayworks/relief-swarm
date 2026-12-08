@@ -13,17 +13,34 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-
-  <header class="topbar">
+  <div class="app">
+  <nav class="sidebar" aria-label="Sections">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <div>
-        <h1>ReliefSwarm</h1>
-        <p class="tagline">Autonomous emergency response &amp; supply chain logistics swarm · <span id="city-tagline">Hyderabad</span> urban floods</p>
-      </div>
+      <span class="brand-mark" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#droplet"/></svg></span>
+      <div><h1>ReliefSwarm</h1><p class="tagline"><span id="city-tagline">Hyderabad</span> flood command</p></div>
     </div>
+    <ul class="nav-list">
+      <li><button type="button" class="nav-item" data-view-btn="overview" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#grid"/></svg><span>Overview</span><span class="nav-badge" id="badge-overview" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="operations" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#clipboard"/></svg><span>Operations</span><span class="nav-badge" id="badge-operations" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="public" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Shelters &amp; public</span><span class="nav-badge" id="badge-public" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="fleet" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#truck"/></svg><span>Fleet &amp; supplies</span><span class="nav-badge" id="badge-fleet" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="insights" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>AI &amp; activity</span><span class="nav-badge" id="badge-insights" hidden></span></button></li>
+    </ul>
+    <p class="nav-heading">Open in a new tab</p>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="/driver" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg><span>Driver app</span></a></li>
+      <li><a class="nav-item" href="/help" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#users"/></svg><span>Citizen help page</span></a></li>
+      <li><a class="nav-item" href="/report" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#file"/></svg><span>Shift report</span></a></li>
+    </ul>
+    <div class="sidebar-foot">
+      <button type="button" id="btn-theme" class="nav-item" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#moon"/></svg><span>Dark mode</span></button>
+    </div>
+  </nav>
+
+  <div class="workspace">
+  <header class="topbar">
     <form id="city-form" class="city-form" aria-label="Change city" novalidate>
-      <label for="city-select">📍 City</label>
+      <label for="city-select">City</label>
       <select id="city-select"><option value="Hyderabad">Hyderabad</option></select>
       <label for="city-other" class="visually-hidden">Other city</label>
       <input id="city-other" type="search" maxlength="80" autocomplete="off" placeholder="Type any city…" hidden>
@@ -39,15 +56,12 @@
       <div class="chip"><dt>Live weather</dt><dd id="weather-status">…</dd></div>
     </dl>
     <div class="top-actions">
-      <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false">🔔 Enable siren &amp; alerts</button>
-      <button type="button" id="btn-sitrep" class="btn btn-primary">Situation report</button>
-      <button type="button" id="btn-alert" class="btn">📢 Public alert</button>
+      <button type="button" id="btn-enable-alerts" class="btn btn-alerts" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Enable siren</span></button>
+      <button type="button" id="btn-sitrep" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>Situation report</span></button>
+      <button type="button" id="btn-alert" class="btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Public alert</span></button>
+      <button type="button" id="btn-comms" class="btn btn-ghost" aria-expanded="true" aria-controls="comms"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#radio"/></svg><span>Comms</span></button>
       <button type="button" id="btn-toggle-all" class="btn btn-ghost">Collapse all</button>
-      <button type="button" id="btn-comms" class="btn btn-ghost" aria-expanded="true" aria-controls="comms">📻 Comms</button>
-      <a class="btn btn-ghost" href="/driver" target="_blank" rel="noopener">Driver app</a>
-      <a class="btn btn-ghost" href="/help" target="_blank" rel="noopener">Citizen page</a>
-      <a class="btn btn-ghost" href="/report" target="_blank" rel="noopener">🧾 Report</a>
-      <button type="button" id="btn-reset" class="btn btn-ghost">Reset</button>
+      <button type="button" id="btn-reset" class="btn btn-ghost"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#refresh"/></svg><span>Reset</span></button>
     </div>
   </header>
 
@@ -56,33 +70,21 @@
     <section id="emergency-banner" class="emergency-banner" aria-labelledby="emg-title" hidden>
       <div class="emg-light" aria-hidden="true"></div>
       <div class="emg-text">
-        <h2 id="emg-title">🚨 EMERGENCY</h2>
+        <h2 id="emg-title">EMERGENCY</h2>
         <p id="emg-message"></p>
         <p id="emg-more" class="emg-more"></p>
-        <a id="emg-photo" class="emg-photo" target="_blank" rel="noopener" hidden>📷 View photo from the scene</a>
+        <a id="emg-photo" class="emg-photo" target="_blank" rel="noopener" hidden>View photo from the scene</a>
       </div>
       <div class="emg-actions">
         <button type="button" id="btn-mobilize" class="btn btn-danger">Mobilise all teams</button>
         <button type="button" id="btn-ack" class="btn">Acknowledge</button>
       </div>
     </section>
-    <nav class="quick-nav" aria-label="Jump to section">
-      <button type="button" data-go="map">🗺️ Map</button>
-      <button type="button" data-go="weather">🌤️ Weather</button>
-      <button type="button" data-go="metrics">📊 Numbers</button>
-      <button type="button" data-go="request">📦 Request</button>
-      <button type="button" data-go="public">📢 SMS alerts</button>
-      <button type="button" data-go="shelters">🏠 Shelters</button>
-      <button type="button" data-go="orders">🧾 Orders</button>
-      <button type="button" data-go="needs">📍 Needs</button>
-      <button type="button" data-go="dlog">✅ Deliveries</button>
-      <button type="button" data-go="restock">🏭 Restock</button>
-      <button type="button" data-go="log">🤖 Agents</button>
-    </nav>
-
-    <section class="panel map-panel" data-key="map" aria-labelledby="map-title">
+    <h2 class="view-title" id="view-title">Overview</h2>
+    <div class="views">
+      <section data-view="overview" class="panel wide map-panel" data-key="map" aria-labelledby="map-title">
         <div class="panel-head">
-          <h2 id="map-title">🗺️ Live operations map</h2>
+          <h2 id="map-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#map"/></svg><span>Live operations map</span></h2>
           <p class="hint" id="mode-hint">Drill: a cloudburst crosses the city; agents act before and during flooding.</p>
         </div>
         <div class="map-toolbar" role="group" aria-label="Map view">
@@ -98,20 +100,20 @@
           </select>
           <button type="button" class="btn btn-small" id="btn-fit">Fit city</button>
           <span class="toolbar-sep" aria-hidden="true"></span>
-          <button type="button" class="btn btn-small" id="btn-radar" aria-pressed="false">🌧️ Rain radar</button>
-          <button type="button" class="btn btn-small" id="btn-heat" aria-pressed="false">🔥 Needs heatmap</button>
-          <button type="button" class="btn btn-small" id="btn-replay" aria-pressed="false">⏪ Replay</button>
+          <button type="button" class="btn btn-small" id="btn-radar" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#rain"/></svg><span>Rain radar</span></button>
+          <button type="button" class="btn btn-small" id="btn-heat" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#flame"/></svg><span>Needs heatmap</span></button>
+          <button type="button" class="btn btn-small" id="btn-replay" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#rewind"/></svg><span>Replay</span></button>
         </div>
         <div class="map-wrap">
           <div id="map-loading" class="map-loading" role="status" aria-live="polite" hidden></div>
           <div id="map" class="live-map" role="region" aria-label="Live map: areas, real roads, suppliers and moving vehicles. The same data is in the tables below."></div>
         </div>
         <div id="replay-bar" class="replay-bar" hidden>
-          <button type="button" id="replay-play" class="btn btn-small">▶ Play</button>
+          <button type="button" id="replay-play" class="btn btn-small">Play</button>
           <label for="replay-slider" class="visually-hidden">Replay time</label>
           <input id="replay-slider" type="range" min="0" max="0" value="0">
           <span id="replay-time" class="hint">–</span>
-          <button type="button" id="replay-live" class="btn btn-small btn-primary">● Back to live</button>
+          <button type="button" id="replay-live" class="btn btn-small btn-primary">Back to live</button>
         </div>
         <p class="hint" id="road-source"></p>
         <ul class="legend" aria-label="Map legend">
@@ -137,11 +139,11 @@
         </details>
       </section>
 
-    <section class="panel" data-key="weather" aria-labelledby="wx-title">
-      <div class="panel-head"><h2 id="wx-title">🌤️ Weather now · <span id="wx-city">Hyderabad</span></h2></div>
+      <section data-view="overview" class="panel wide" data-key="weather" aria-labelledby="wx-title">
+      <div class="panel-head"><h2 id="wx-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#cloud"/></svg><span>Weather now · <span id="wx-city">Hyderabad</span></span></h2></div>
       <div class="weather-bar">
       <div class="wx-now">
-        <span class="wx-icon" id="wx-icon" aria-hidden="true">⏳</span>
+        <svg class="wx-icon" id="wx-icon" aria-hidden="true"><use href="/static/icons.svg#cloud"/></svg>
         <div>
           <p class="wx-temp"><span id="wx-temp">--</span><span class="wx-unit">°C</span></p>
           <p class="wx-cond" id="wx-cond">Waiting for live weather…</p>
@@ -159,8 +161,9 @@
       <p class="wx-updated" id="wx-updated">Live data: Open-Meteo · refreshed every 5 min</p>
       </div>
     </section>
-    <section class="panel" data-key="metrics" aria-labelledby="metrics-title">
-      <div class="panel-head"><h2 id="metrics-title">📊 Key numbers</h2></div>
+
+      <section data-view="overview" class="panel wide" data-key="metrics" aria-labelledby="metrics-title">
+      <div class="panel-head"><h2 id="metrics-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#chart"/></svg><span>Key numbers</span></h2></div>
       <div class="metrics">
       <div class="metric"><span class="metric-value" id="m-flooded">0</span><span class="metric-label">Flooded zones</span></div>
       <div class="metric"><span class="metric-value" id="m-orders">0</span><span class="metric-label">Relief orders</span></div>
@@ -176,10 +179,9 @@
       <div class="metric"><span class="metric-value" id="m-reroutes">0</span><span class="metric-label">Reroutes around hazards</span></div>
       </div>
     </section>
-  
-    <div class="panel-grid">
-        <section class="panel" data-key="request" aria-labelledby="request-title">
-          <div class="panel-head"><h2 id="request-title">📦 Request supplies</h2></div>
+
+      <section data-view="operations" class="panel" data-key="request" aria-labelledby="request-title">
+          <div class="panel-head"><h2 id="request-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#package"/></svg><span>Request supplies</span></h2></div>
           <form id="nl-form" class="stack" novalidate>
             <label for="nl-text">Describe the need in English, తెలుగు, اردو or हिन्दी, or speak it</label>
             <textarea id="nl-text" name="text" rows="2" maxlength="500" required
@@ -193,7 +195,7 @@
                 <option value="ur-IN">اردو</option>
                 <option value="hi-IN">हिन्दी</option>
               </select>
-              <button type="button" id="btn-voice" class="btn" aria-pressed="false" hidden>🎤 Speak</button>
+              <button type="button" id="btn-voice" class="btn" aria-pressed="false" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#mic"/></svg><span>Speak</span></button>
             </div>
           </form>
 
@@ -225,8 +227,9 @@
           </form>
           <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
         </section>
-        <section class="panel" data-key="bulk" data-collapsed aria-labelledby="bulk-title">
-          <div class="panel-head"><h2 id="bulk-title">📋 Paste a needs list</h2><p class="hint">One line per need · free text or CSV · any language</p></div>
+
+      <section data-view="operations" class="panel" data-key="bulk" data-collapsed aria-labelledby="bulk-title">
+          <div class="panel-head"><h2 id="bulk-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#list"/></svg><span>Paste a needs list</span></h2><p class="hint">One line per need · free text or CSV · any language</p></div>
           <form id="bulk-form" class="stack" novalidate>
             <label for="bulk-text">Needs list</label>
             <textarea id="bulk-text" rows="4" maxlength="4000" placeholder="Koti - 200 tablets and 100 food packets, urgent&#10;Miyapur: 50 food, 30 blankets&#10;area,item,quantity,priority&#10;Falaknuma,water,300,critical"></textarea>
@@ -234,8 +237,34 @@
           </form>
           <p id="bulk-status" class="form-status" role="status" aria-live="polite"></p>
         </section>
-        <section class="panel" data-key="field" data-collapsed aria-labelledby="field-title">
-          <div class="panel-head"><h2 id="field-title">🚨 Field reports &amp; SOS</h2></div>
+
+      <section data-view="operations" class="panel wide" data-key="orders" aria-labelledby="orders-title">
+        <div class="panel-head"><h2 id="orders-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#receipt"/></svg><span>Relief orders</span></h2></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="orders-title">
+          <table class="data-table">
+            <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested · why</th></tr></thead>
+            <tbody id="order-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section data-view="operations" class="panel wide" data-key="needs" data-collapsed aria-labelledby="needs-title">
+        <div class="panel-head"><h2 id="needs-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#pin"/></svg><span>Needs &amp; deliveries by area</span></h2><p class="hint">Where items went and where they are still needed</p></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="needs-title">
+          <table class="data-table">
+            <thead><tr><th scope="col">Area</th><th scope="col">Requested</th><th scope="col">Delivered</th><th scope="col">On the way</th><th scope="col">Still to assign</th></tr></thead>
+            <tbody id="needs-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section data-view="operations" class="panel" data-key="dlog" data-collapsed aria-labelledby="dlog-title">
+        <div class="panel-head"><h2 id="dlog-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#check"/></svg><span>Delivery log</span></h2><p class="hint">Reported by ground teams</p></div>
+        <ol id="delivery-log" class="event-log" aria-label="Most recent deliveries first"></ol>
+      </section>
+
+      <section data-view="public" class="panel" data-key="field" data-collapsed aria-labelledby="field-title">
+          <div class="panel-head"><h2 id="field-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#siren"/></svg><span>Field reports &amp; SOS</span></h2></div>
           <form id="hazard-form" class="inline-form" novalidate>
             <div class="field"><label for="h-zone">Zone</label><select id="h-zone" name="node_id"></select></div>
             <div class="field"><label for="h-sev">Water level</label>
@@ -262,8 +291,9 @@
             <button type="submit" class="btn btn-danger">Raise SOS</button>
           </form>
         </section>
-      <section class="panel" data-key="public" aria-labelledby="alert-title" id="alert-panel">
-        <div class="panel-head"><h2 id="alert-title">📢 Public alerts &amp; SMS</h2><span class="badge" id="alert-source">not drafted</span></div>
+
+      <section data-view="public" class="panel" data-key="public" aria-labelledby="alert-title" id="alert-panel">
+        <div class="panel-head"><h2 id="alert-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Public alerts &amp; SMS</span></h2><span class="badge" id="alert-source">not drafted</span></div>
         <div class="row">
           <button type="button" id="btn-draft-alert" class="btn btn-primary">Draft alert for current situation</button>
           <span class="hint" id="sms-provider"></span>
@@ -284,54 +314,19 @@
         </div>
         <p id="sms-status" class="form-status" role="status" aria-live="polite"></p>
       </section>
-        <section class="panel" data-key="sitrep" data-collapsed aria-labelledby="sitrep-title">
-          <div class="panel-head">
-            <h2 id="sitrep-title">🧠 Commander situation report</h2>
-            <span class="badge" id="sitrep-source" hidden></span>
-          </div>
-          <div id="sitrep" class="sitrep" aria-live="polite">
-            <p class="muted">Press “Situation report” for a Gemini briefing of the current state.</p>
-          </div>
-        </section>
-      <section class="panel wide" data-key="shelters" aria-labelledby="shel-title">
-        <div class="panel-head"><h2 id="shel-title">🏠 Shelters</h2><p class="hint">Supplies, days left, safe check-ins, SOS and hand-over codes</p></div>
+
+      <section data-view="public" class="panel wide" data-key="shelters" aria-labelledby="shel-title">
+        <div class="panel-head"><h2 id="shel-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#home"/></svg><span>Shelters</span></h2><p class="hint">Supplies, days left, safe check-ins, SOS and hand-over codes</p></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shel-title">
           <table class="data-table">
-            <thead><tr><th scope="col">Shelter</th><th scope="col">People</th><th scope="col">Flood</th><th scope="col">Received</th><th scope="col">Water left</th><th scope="col">Food left</th><th scope="col">Safe ✅</th><th scope="col">SOS</th><th scope="col">Hand-over code</th></tr></thead>
+            <thead><tr><th scope="col">Shelter</th><th scope="col">People</th><th scope="col">Flood</th><th scope="col">Received</th><th scope="col">Water left</th><th scope="col">Food left</th><th scope="col">Marked safe</th><th scope="col">SOS</th><th scope="col">Hand-over code</th></tr></thead>
             <tbody id="shelter-rows"></tbody>
           </table>
         </div>
       </section>
 
-      <section class="panel" data-key="restock" data-collapsed aria-labelledby="restock-title">
-        <div class="panel-head"><h2 id="restock-title">🏭 Restock planner</h2><p class="hint">Move stock before a depot runs out</p></div>
-        <ul id="restock-list" class="restock-list"></ul>
-      </section>
-
-      <section class="panel" data-key="orders" aria-labelledby="orders-title">
-        <div class="panel-head"><h2 id="orders-title">🧾 Relief orders</h2></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="orders-title">
-          <table class="data-table">
-            <thead><tr><th scope="col">Order</th><th scope="col">Destination</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Delivered / requested · why</th></tr></thead>
-            <tbody id="order-rows"></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="panel" data-key="needs" data-collapsed aria-labelledby="needs-title">
-        <div class="panel-head"><h2 id="needs-title">📍 Needs &amp; deliveries by area</h2><p class="hint">Where items went and where they are still needed</p></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="needs-title">
-          <table class="data-table">
-            <thead><tr><th scope="col">Area</th><th scope="col">Requested</th><th scope="col">Delivered</th><th scope="col">On the way</th><th scope="col">Still to assign</th></tr></thead>
-            <tbody id="needs-rows"></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="panel" data-key="dlog" data-collapsed aria-labelledby="dlog-title">
-        <div class="panel-head"><h2 id="dlog-title">✅ Delivery log</h2><p class="hint">Reported by ground teams</p></div>
-        <ol id="delivery-log" class="event-log" aria-label="Most recent deliveries first"></ol>
-      </section>
-      <section class="panel" data-key="fleet" data-collapsed aria-labelledby="fleet-title">
-        <div class="panel-head"><h2 id="fleet-title">🚚 Fleet</h2></div>
+      <section data-view="fleet" class="panel" data-key="fleet" data-collapsed aria-labelledby="fleet-title">
+        <div class="panel-head"><h2 id="fleet-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#truck"/></svg><span>Fleet</span></h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="fleet-title">
           <table class="data-table">
             <thead><tr><th scope="col">Vehicle</th><th scope="col">Location</th><th scope="col">Task</th><th scope="col">Load</th></tr></thead>
@@ -339,8 +334,9 @@
           </table>
         </div>
       </section>
-      <section class="panel" data-key="supply" data-collapsed aria-labelledby="supply-title">
-        <div class="panel-head"><h2 id="supply-title">🏭 Supplier inventory</h2><p class="hint">Suppliers report real stock here</p></div>
+
+      <section data-view="fleet" class="panel" data-key="supply" data-collapsed aria-labelledby="supply-title">
+        <div class="panel-head"><h2 id="supply-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#warehouse"/></svg><span>Supplier inventory</span></h2><p class="hint">Suppliers report real stock here</p></div>
         <form id="stock-form" class="stock-form" novalidate>
           <div class="field"><label for="s-supplier">Supplier</label><select id="s-supplier" name="supplier"></select></div>
           <div class="field"><label for="s-item">Item</label>
@@ -358,8 +354,24 @@
           </table>
         </div>
       </section>
-      <section class="panel log-panel wide" data-key="log" data-collapsed aria-labelledby="log-title">
-        <div class="panel-head"><h2 id="log-title">🤖 Agent activity</h2><p class="hint">Messages between the 7 agents</p></div>
+
+      <section data-view="fleet" class="panel" data-key="restock" data-collapsed aria-labelledby="restock-title">
+        <div class="panel-head"><h2 id="restock-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#warehouse"/></svg><span>Restock planner</span></h2><p class="hint">Move stock before a depot runs out</p></div>
+        <ul id="restock-list" class="restock-list"></ul>
+      </section>
+
+      <section data-view="insights" class="panel" data-key="sitrep" data-collapsed aria-labelledby="sitrep-title">
+          <div class="panel-head">
+            <h2 id="sitrep-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#sparkles"/></svg><span>Commander situation report</span></h2>
+            <span class="badge" id="sitrep-source" hidden></span>
+          </div>
+          <div id="sitrep" class="sitrep" aria-live="polite">
+            <p class="muted">Press “Situation report” for a Gemini briefing of the current state.</p>
+          </div>
+        </section>
+
+      <section data-view="insights" class="panel log-panel wide" data-key="log" data-collapsed aria-labelledby="log-title">
+        <div class="panel-head"><h2 id="log-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#bot"/></svg><span>Agent activity</span></h2><p class="hint">Messages between the 7 agents</p></div>
         <ol id="event-log" class="event-log" aria-label="Most recent agent events first"></ol>
       </section>
     </div>
@@ -367,7 +379,7 @@
 
   <aside id="comms" class="comms" aria-labelledby="comms-title">
     <div class="comms-head">
-      <h2 id="comms-title">📻 Team comms</h2>
+      <h2 id="comms-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#radio"/></svg><span>Team comms</span></h2>
       <span id="comms-unread" class="badge" hidden></span>
     </div>
 
@@ -388,7 +400,7 @@
     <form id="msg-form" class="composer" novalidate>
       <div class="composer-row">
         <label for="msg-to">To</label>
-        <select id="msg-to"><option value="all">📢 All teams</option></select>
+        <select id="msg-to"><option value="all">All teams</option></select>
       </div>
       <div class="quick" id="control-quick" aria-label="Quick messages">
         <button type="button" class="chip-btn" data-text="Status update please?">Status?</button>
@@ -400,15 +412,13 @@
       <label for="msg-text" class="visually-hidden">Message</label>
       <div class="composer-row">
         <textarea id="msg-text" rows="2" maxlength="280" placeholder="Message… (Enter to send)"></textarea>
-        <button type="button" id="msg-voice" class="btn btn-icon" aria-label="Dictate message" hidden>🎤</button>
-        <button type="submit" class="btn btn-primary">Send</button>
+        <button type="button" id="msg-voice" class="btn btn-icon" aria-label="Dictate message" hidden><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#mic"/></svg></button>
+        <button type="submit" class="btn btn-primary"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#send"/></svg><span>Send</span></button>
       </div>
     </form>
   </aside>
   </div>
-
-  <footer class="footer">
-    <p>Built with FastAPI, Gemini (Google Gen AI SDK / Vertex AI), Open-Meteo live weather and forecasts, deployed on Google Cloud Run. Emergency: dial 112.</p>
-  </footer>
+  </div>
+  </div>
 </body>
 </html>
