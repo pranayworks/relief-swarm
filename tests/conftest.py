@@ -17,6 +17,7 @@ def make_settings(**overrides) -> Settings:
         seconds_per_tick=3600.0,  # clock effectively frozen unless a test runs ticks
         max_ticks_per_request=30,
         rate_limit_per_minute=1000,
+        load_road_geometry=False,
     )
     base.update(overrides)
     return Settings(**base)

@@ -41,10 +41,10 @@ class DispatchAgent(Agent):
         orders = [o for o in self.world.orders.values() if o.status in active and any(o.remaining.values())]
         return sorted(orders, key=lambda o: (o.priority.value, o.created_tick, o.id))
 
-    def step(self) -> None:
+    def step(self, max_legs: int = MAX_LEGS_PER_TICK) -> None:
         legs_created = 0
         for order in self.open_orders():
-            while legs_created < MAX_LEGS_PER_TICK and any(order.remaining.values()):
+            while legs_created < max_legs and any(order.remaining.values()):
                 outcome = self._dispatch_one_leg(order)
                 if outcome != "dispatched":
                     break

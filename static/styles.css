@@ -124,7 +124,7 @@ main { padding: 18px 24px 8px; display: grid; gap: 18px; }
 }
 
 /* ---------- Map ---------- */
-#map { width: 100%; height: auto; display: block; background: #0a141f; border-radius: 8px; border: 1px solid var(--border); }
+
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 10px 0 4px; font-size: .8rem; color: var(--muted); }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 22px; height: 0; border-top: 3px solid; }
@@ -136,8 +136,6 @@ main { padding: 18px 24px 8px; display: grid; gap: 18px; }
 .sw-shelter { width: 12px; height: 12px; border: 2px solid var(--accent); border-radius: 50%; }
 .zone-details summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin-top: 6px; }
 
-.map-label { fill: var(--text); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #0a141f; stroke-width: 4px; }
-.veh-label { fill: #000; font-size: 9px; font-weight: 800; }
 
 /* ---------- Tables ---------- */
 .table-wrap { max-height: 300px; overflow: auto; }
@@ -214,3 +212,52 @@ select.compact { width: auto; }
 .job-list dt { color: var(--muted); }
 .job-list dd { margin: 0; }
 .small { font-size: .82rem; }
+
+/* ---------- Real map (Leaflet) ---------- */
+.live-map { height: 540px; border-radius: 8px; border: 1px solid var(--border); background: #0a141f; }
+.leaflet-container { font: inherit; }
+.leaflet-tooltip.zone-tip { background: rgba(11, 16, 22, .85); color: var(--text); border: 0; box-shadow: none; font-weight: 600; font-size: 11px; padding: 1px 5px; }
+.leaflet-tooltip.zone-tip::before { display: none; }
+.sup-icon { width: 14px; height: 14px; background: #123; border: 3px solid var(--ok); border-radius: 2px; }
+.veh-icon { display: flex; align-items: center; gap: 2px; }
+.veh-icon .arrow { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; color: #000; font-size: 13px; border: 2px solid #000; }
+.veh-icon b { font-size: 10px; background: rgba(0, 0, 0, .75); color: #fff; padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+.veh-truck .arrow { background: #f5b83d; }
+.veh-van .arrow { background: #5eead4; }
+.veh-boat .arrow { background: #7cc4ff; }
+.veh-idle { opacity: .6; }
+.veh-gps .arrow { box-shadow: 0 0 0 4px rgba(74, 222, 128, .6); }
+@media (prefers-reduced-motion: no-preference) {
+  .veh-marker { transition: transform 1.9s linear; }
+  .leaflet-zoom-anim .veh-marker { transition: none; }
+}
+.sw-arrow { border: 0; width: auto; height: auto; color: var(--risky); font-size: 13px; }
+.sw-route { border-color: #c084fc; border-top-style: dashed; }
+
+/* ---------- Emergencies ---------- */
+.btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+.btn-danger:hover { background: #ef4444; }
+.btn-alerts[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+.emergency-banner {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center;
+  background: #3b0a0a; border: 2px solid #ef4444; border-radius: var(--radius); padding: 14px 18px;
+}
+.emergency-banner h2 { color: #fecaca; font-size: 1.2rem; }
+.emg-light { width: 22px; height: 22px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 18px 6px rgba(239, 68, 68, .7); }
+.emg-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.emg-more { color: #fca5a5; font-size: .85rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .emergency-banner { animation: flash 1s steps(2, start) infinite; }
+  .emg-light { animation: beacon .6s ease-in-out infinite alternate; }
+  @keyframes flash { 50% { background: #5b0f0f; } }
+  @keyframes beacon { to { background: #1d4ed8; box-shadow: 0 0 18px 6px rgba(59, 130, 246, .7); } }
+}
+.sos-form { display: grid; grid-template-columns: 1.2fr .7fr; gap: 8px; align-items: end; border-top: 1px solid var(--border); padding-top: 10px; }
+.sos-form .sos-msg { grid-column: 1 / -1; }
+.sos-form .btn { grid-column: 1 / -1; }
+.ev-emergency .ev-msg { color: #fca5a5; font-weight: 700; }
+@media (max-width: 700px) { .emergency-banner { grid-template-columns: 1fr; } .live-map { height: 420px; } }
+
+/* ---------- Driver delivery report ---------- */
+.deliver-form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.deliver-form .wide { grid-column: 1 / -1; }

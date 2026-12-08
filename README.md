@@ -13,6 +13,12 @@ ReliefSwarm answers them with a collaborative network of **seven specialised AI 
 
 | Feature | What it does |
 |---|---|
+| 🗺️ **Real map with real roads** | A live street map of Hyderabad (OpenStreetMap / CARTO). Roads follow real road shapes and driving distances from the **Google Maps Routes API** (with a key) or OSRM. Every vehicle moves along the real road with an **arrow showing its direction**, and its planned route is drawn on the map. |
+| 🚨 **Emergency siren and one-click mobilisation** | When an area floods or someone raises an **SOS**, the control room sounds a **siren**, flashes a red banner and shows a desktop notification. **"Mobilise all teams"** sends every available team at once, pulling vehicles off routine jobs that have no cargo on board. |
+| 📲 **Real-time phone alerts** | Emergencies, mobilisations and flood forecasts are pushed to your phone through the free **ntfy** app, even with the laptop closed. A background heartbeat keeps the swarm watching the weather with nobody on the page. |
+| 📋 **Needs list to ground teams** | Paste a list ("Koti – 200 tablets and 100 food", or CSV `area,item,quantity`, any language). Each line becomes an order, is assigned to a team, and appears on that team's phone. |
+| ✅ **Ground-team delivery reports** | Teams submit what they actually handed over, with a note. Any shortfall is re-sent automatically. |
+| 📦 **Needs & deliveries board** | For every area: requested, delivered, on the way, still to assign, plus a delivery log of who delivered what, where and when. |
 | 🔮 **Predictive pre-positioning** | The WeatherAgent forecasts each area's flood level ahead of time (live mode: 3 hours from the Open-Meteo forecast). The DemandAgent sends supplies **before** roads close, not after. |
 | 🟢 **Live mode, with no simulated data** | Real rain and forecasts, real time, real vehicle GPS from the driver app, real stock reported by suppliers. One click switches between Live and **Drill** (a rehearsal cloudburst for training). |
 | 📱 **Driver app with real GPS** | `/driver` runs on any phone. It shares the phone's location, shows the job (pickup, drop-off, cargo), the safe route, and *why this driver was chosen*. Drivers confirm arrival with one tap. |
@@ -75,6 +81,7 @@ Start in Live mode with `MODE=live`, or use the **Drill / Live** switch in the h
 
 - **Gemini** (`gemini-2.5-flash`) through the **Google Gen AI SDK**: structured-output multilingual order parsing, situation reports, trilingual alerts
 - **Vertex AI**: on Cloud Run, Gemini is reached with the service account, so **no API key is stored**. AI Studio keys are also supported.
+- **Google Maps Routes API** (optional key): real road shapes and driving distances
 - **Cloud Run**: serverless HTTPS hosting; **Cloud Build** builds the container with `gcloud run deploy --source .`
 - **Cloud Logging**: structured JSON logs (`severity` and `message`)
 - **Secret Manager** (optional): for an AI Studio key or access codes
@@ -85,7 +92,7 @@ If Gemini is unavailable, deterministic fallbacks keep every feature working.
 
 - **Security:** Pydantic validation on every input (patterns, ranges, lengths) and on path IDs; 8 KB body cap; per-IP rate limits, with a tighter cap on Gemini endpoints; strict CSP, HSTS, `X-Frame-Options: DENY`, nosniff; a Permissions-Policy that allows GPS and microphone for this site only; optional **access codes** for control-room actions (`OPS_ACCESS_CODE`) and driver GPS (`DRIVER_ACCESS_CODE`), compared in constant time; validation errors never echo input; user text is fenced as untrusted in Gemini prompts; no secrets in code; non-root container.
 - **Efficiency:** shortest-path search with a binary heap; one batched weather + forecast call for all areas every 10 minutes; GPS uploads throttled to every 10 s; GZip; polling pauses in hidden tabs; no frontend framework.
-- **Testing:** **73 pytest tests** covering routing, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
+- **Testing:** **92 pytest tests** covering routing, real road geometry (Google/OSRM/offline), emergencies, mobilisation, phone push, delivery reports, needs board, bulk lists, supply, dispatch, fleet rerouting, forecasting and pre-positioning, live mode, driver GPS, stock reports, explanations, multilingual parsing, alerts, Gemini integration (with a fake client) and the HTTP API, including security. CI runs ruff and pytest on every push.
 - **Accessibility:** semantic landmarks, skip link, labelled controls and fieldsets, a text table alternative for the map (including Telugu names and forecasts), `aria-live` regions, `lang`/`dir` attributes for Telugu and Urdu (right-to-left), voice input, visible focus, WCAG AA contrast, patterns as well as colour on the map, and `prefers-reduced-motion` support.
 
 ## Run locally
@@ -112,11 +119,17 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
   --role="roles/aiplatform.user"
 
 gcloud run deploy relief-swarm --source . --region asia-south1 \
-  --allow-unauthenticated --max-instances 1 --memory 512Mi \
-  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1
+  --allow-unauthenticated --min-instances 1 --max-instances 1 --no-cpu-throttling --memory 512Mi \
+  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,NTFY_TOPIC=your-secret-topic
 ```
 
-`--max-instances 1` keeps one shared operation for every viewer. Add `MODE=live` to start in Live mode, and `OPS_ACCESS_CODE` / `DRIVER_ACCESS_CODE` (ideally via `--set-secrets`) to lock down actions for real use.
+After the first deploy, set the dashboard link that phone notifications open:
+`gcloud run services update relief-swarm --region asia-south1 --update-env-vars PUBLIC_URL=https://YOUR-SERVICE-URL`
+
+- `--min-instances 1 --no-cpu-throttling` keeps the background heartbeat running, so weather checks, forecasts and phone alerts continue in real time with nobody on the dashboard.
+- `--max-instances 1` keeps one shared operation for every viewer.
+- Phone alerts: install **ntfy** (Android / iOS), tap **+**, and subscribe to the same topic name as `NTFY_TOPIC`. Treat the topic name like a password.
+- Optional: add `GOOGLE_MAPS_API_KEY` (Routes API enabled) for Google road geometry and distances. Add `MODE=live` to start in Live mode, and `OPS_ACCESS_CODE` / `DRIVER_ACCESS_CODE` (ideally via `--set-secrets`) to lock down actions for real use.
 
 ### Configuration
 
@@ -128,6 +141,10 @@ gcloud run deploy relief-swarm --source . --region asia-south1 \
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Commander model |
 | `LIVE_WEATHER` | `true` | Fetch Open-Meteo observations and forecasts |
 | `SECONDS_PER_TICK` / `LIVE_SECONDS_PER_TICK` | `2` / `60` | Clock speed in drill / live mode |
+| `NTFY_TOPIC` | – | Secret ntfy topic for real-time phone alerts |
+| `PUBLIC_URL` | – | Dashboard link opened when a phone alert is tapped |
+| `GOOGLE_MAPS_API_KEY` | – | Google Routes API for real road shapes and distances (OSRM used otherwise) |
+| `BACKGROUND_TICK_SECONDS` | `10` | Heartbeat interval that keeps the swarm running unattended (0 = off) |
 | `OPS_ACCESS_CODE` | – | If set, required for control-room actions |
 | `DRIVER_ACCESS_CODE` | – | If set, required for driver GPS and arrivals |
 
@@ -144,8 +161,12 @@ gcloud run deploy relief-swarm --source . --region asia-south1 \
 | POST | `/api/suppliers/{id}/stock` | Supplier reports stock `{item, quantity}` |
 | GET | `/api/vehicles/{id}` | Driver job, cargo, safe route and explanation |
 | POST | `/api/vehicles/{id}/location` | Real GPS fix `{lat, lon, accuracy_m}` |
-| POST | `/api/vehicles/{id}/arrive` | Driver confirms pickup or drop-off |
+| POST | `/api/vehicles/{id}/arrive` | Confirm pickup, or submit a delivery report `{items, note}` |
 | POST | `/api/hazards` · `/api/roads` | Field reports: flooding at an area, road closed or reopened |
+| POST | `/api/orders/bulk` | Paste a needs list (free text or CSV, one per line) `{text}` |
+| POST | `/api/sos` | Raise an SOS `{zone, people, message}`: siren + phone push |
+| POST | `/api/emergencies/{id}/mobilize` · `/ack` | Send every available team · acknowledge |
+| GET | `/api/geometry` | Real road shapes for the map |
 | POST | `/api/reset` · GET `/api/health` | Reset · health check |
 
 Interactive API docs are at `/docs`.
@@ -158,7 +179,9 @@ app/
   swarm.py     orchestrator, modes, read models
   world.py     shared state and event log
   data.py      Hyderabad: 18 areas, 27 roads, 5 suppliers, 7 vehicles, Musi river, Hussain Sagar
-  main.py      FastAPI app, security, logging
-static/        control-room dashboard and driver app (vanilla JS + SVG)
-tests/         73 pytest tests
+  roads.py     real road geometry (Google Routes API / OSRM / offline)
+  notify.py    real-time phone push (ntfy)
+  main.py      FastAPI app, background heartbeat, security, logging
+static/        control-room dashboard (Leaflet map) and driver app (vanilla JS); Leaflet vendored
+tests/         92 pytest tests
 ```

@@ -168,20 +168,20 @@ class FleetAgent(Agent):
             vehicle.path = []  # driver left the planned route; replan from here
         self.report("gps", f"{vehicle.id} GPS: now at {self.world.nodes[zone_id].name}.")
 
-    def confirm_arrival(self, vehicle: Vehicle) -> bool:
-        """Driver confirms arrival at the current target (pickup or drop-off)."""
+    def confirm_arrival(self, vehicle: Vehicle, delivered: dict[str, int] | None = None, note: str = "") -> bool:
+        """Ground team confirms arrival: loads at a supplier, or reports the hand-over at a shelter."""
         if vehicle.target is None:
             return False
         vehicle.node_id = vehicle.target
         vehicle.path = []
         vehicle.progress_km = 0.0
-        self._arrive(vehicle)
+        self._arrive(vehicle, delivered=delivered, note=note)
         return True
 
-    def _arrive(self, vehicle: Vehicle) -> None:
+    def _arrive(self, vehicle: Vehicle, *, delivered: dict[str, int] | None = None, note: str = "") -> None:
         leg = self.world.legs.get(vehicle.leg_id or "")
         if leg is None:
-            self._release(vehicle)
+            self.release(vehicle)
             return
         order = self.world.orders[leg.order_id]
         if vehicle.phase is VehiclePhase.TO_PICKUP:
@@ -193,16 +193,29 @@ class FleetAgent(Agent):
             vehicle.path = route.path[1:] if route else []  # empty: replanned (or held) next tick
             self.report("pickup", f"{vehicle.id} loaded {_fmt(leg.items)} at {supplier.name}.")
             return
-        # Drop-off complete.
+        # Drop-off complete: record what was actually handed over.
+        actual = {item: min(qty, (delivered or leg.items).get(item, 0)) for item, qty in leg.items.items()}
         for item, qty in leg.items.items():
-            order.delivered[item] = order.delivered.get(item, 0) + qty
+            order.delivered[item] = order.delivered.get(item, 0) + actual[item]
+            shortfall = qty - actual[item]
+            if shortfall > 0:  # damaged / short: put it back on the order so the swarm re-sends it
+                order.remaining[item] = order.remaining.get(item, 0) + shortfall
+                order.status = OrderStatus.PENDING
         leg.delivered = True
+        leg.delivered_items = actual
+        leg.delivered_tick = self.world.tick
+        leg.note = note.strip()[:280]
         self.world.count("deliveries")
         if vehicle.amphibious:
             self.world.count("boat_deliveries")
         dest = self.world.nodes[order.destination].name
-        self.report("delivery", f"{vehicle.id} delivered {_fmt(leg.items)} to {dest} for {order.id}.")
-        self._release(vehicle)
+        report = f"{vehicle.id} delivered {_fmt(actual)} to {dest} for {order.id}."
+        if leg.note:
+            report += f' Team note: "{leg.note}"'
+        if actual != leg.items:
+            report += " Shortfall re-queued."
+        self.report("delivery", report)
+        self.release(vehicle)
         all_legs_done = all(self.world.legs[lid].delivered for lid in order.legs)
         if all_legs_done and not any(order.remaining.values()):
             order.status = OrderStatus.DELIVERED
@@ -211,7 +224,7 @@ class FleetAgent(Agent):
             self.report("complete", f"{order.id} to {dest} fully delivered in {minutes} min.")
 
     @staticmethod
-    def _release(vehicle: Vehicle) -> None:
+    def release(vehicle: Vehicle) -> None:
         vehicle.phase = VehiclePhase.IDLE
         vehicle.target = None
         vehicle.path = []

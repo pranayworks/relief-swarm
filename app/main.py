@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hmac
 import json
 import logging
@@ -21,12 +23,24 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import Settings, settings
-from app.models import HazardIn, LocationIn, ModeIn, OrderIn, ParseIn, RoadIn, StockIn
+from app.models import (
+    BulkIn,
+    DeliveryIn,
+    HazardIn,
+    LocationIn,
+    ModeIn,
+    OrderIn,
+    ParseIn,
+    RoadIn,
+    SosIn,
+    StockIn,
+)
+from app.notify import PhoneNotifier
 from app.swarm import Swarm, UnknownZoneError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_BODY_BYTES = 8_192
-AI_PATHS = frozenset({"/api/orders/parse", "/api/sitrep", "/api/alert"})
+AI_PATHS = frozenset({"/api/orders/parse", "/api/orders/bulk", "/api/sitrep", "/api/alert"})
 AI_CALLS_PER_MINUTE = 10
 
 
@@ -87,7 +101,8 @@ def client_ip(request: Request) -> str:
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' data: https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org; "
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -111,11 +126,56 @@ def _safe_id(raw: str) -> str:
 def create_app(
     app_settings: Settings = settings, *, live_weather: bool | None = None, mode: str | None = None
 ) -> FastAPI:
+    background: set[asyncio.Task[Any]] = set()
+    notifier = PhoneNotifier(app_settings)
+
+    def spawn(coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+    def flush(swarm: Swarm) -> None:
+        """Push queued emergencies / forecasts to phones without blocking the request."""
+        notes = swarm.drain_outbox()
+        if notes and notifier.enabled:
+            spawn(notifier.send(notes))
+
+    async def load_roads(swarm: Swarm) -> None:
+        await swarm.roads.load(swarm.world.nodes, swarm.world.edges, google_key=app_settings.google_maps_api_key)
+        async with swarm.lock:
+            swarm.roads.apply_km(swarm.world.edges)
+
+    async def heartbeat(swarm: Swarm) -> None:
+        """Keep the swarm (weather, forecasts, emergencies, pushes) running with nobody watching."""
+        while True:
+            await asyncio.sleep(app_settings.background_tick_seconds)
+            try:
+                async with swarm.lock:
+                    await swarm.sync_clock()
+                flush(swarm)
+            except Exception:  # never let the heartbeat die
+                logger.exception("Background tick failed")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.swarm = Swarm(app_settings, live_weather=live_weather, mode=mode)
-        logger.info("ReliefSwarm %s started (AI online: %s)", __version__, app.state.swarm.commander.ai_online)
+        swarm = Swarm(app_settings, live_weather=live_weather, mode=mode)
+        app.state.swarm = swarm
+        app.state.flush = flush
+        if app_settings.load_road_geometry:
+            spawn(load_roads(swarm))
+        if app_settings.background_tick_seconds > 0:
+            spawn(heartbeat(swarm))
+        logger.info(
+            "ReliefSwarm %s started (AI online: %s, phone push: %s)",
+            __version__,
+            swarm.commander.ai_online,
+            notifier.enabled,
+        )
         yield
+        for task in list(background):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
 
     app = FastAPI(
         title="ReliefSwarm API",
@@ -174,13 +234,24 @@ def create_app(
         swarm = swarm_of(request)
         async with swarm.lock:
             await swarm.sync_clock()
-            return swarm.snapshot()
+            snap = swarm.snapshot()
+        flush(swarm)
+        snap["phone_push"] = notifier.enabled
+        return snap
 
     # ------------------------------ API ------------------------------- #
     @app.get("/api/health")
     async def health(request: Request) -> dict[str, Any]:
         swarm = swarm_of(request)
-        return {"status": "ok", "version": __version__, "mode": swarm.mode, "ai_online": swarm.commander.ai_online}
+        return {
+            "status": "ok",
+            "version": __version__,
+            "mode": swarm.mode,
+            "ai_online": swarm.commander.ai_online,
+            "live_weather": swarm.weather.live_status,
+            "phone_push": notifier.enabled,
+            "roads": swarm.roads.provider,
+        }
 
     @app.get("/api/state")
     async def state(request: Request) -> dict[str, Any]:
@@ -285,15 +356,72 @@ def create_app(
         return {"zone": zone, "zone_name": swarm.world.nodes[zone].name}
 
     @app.post("/api/vehicles/{vehicle_id}/arrive", dependencies=[Depends(driver_guard)])
-    async def vehicle_arrive(vehicle_id: str, request: Request) -> dict[str, bool]:
-        """Driver confirms arrival at pickup or drop-off."""
+    async def vehicle_arrive(vehicle_id: str, request: Request, body: DeliveryIn | None = None) -> dict[str, bool]:
+        """Ground team confirms arrival: loads at pickup, or submits the delivery report at drop-off."""
         swarm = swarm_of(request)
+        body = body or DeliveryIn()
         async with swarm.lock:
             try:
-                ok = swarm.confirm_arrival(_safe_id(vehicle_id))
+                ok = swarm.confirm_arrival(_safe_id(vehicle_id), delivered=body.items, note=body.note)
             except UnknownZoneError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"confirmed": ok}
+
+    @app.get("/api/geometry")
+    async def geometry(request: Request) -> dict[str, Any]:
+        """Real road shapes (fetched once): static, so cached by the browser per version."""
+        roads = swarm_of(request).roads
+        return {"version": roads.version, "provider": roads.provider, "shapes": roads.shapes}
+
+    @app.post("/api/orders/bulk", status_code=201)
+    async def bulk_orders(body: BulkIn, request: Request) -> dict[str, Any]:
+        """Paste a needs list (one line per need, free text or CSV); each becomes an order."""
+        swarm = swarm_of(request)
+        drafts = await swarm.commander.parse_bulk(body.text)
+        async with swarm.lock:
+            await swarm.sync_clock()
+            orders = swarm.create_bulk(drafts)
+        return {
+            "created": [{"id": o.id, "destination": o.destination, "items": o.requested} for o in orders],
+            "lines": len([ln for ln in body.text.splitlines() if ln.strip()]),
+            "source": drafts[0]["source"] if drafts else "none",
+        }
+
+    @app.post("/api/sos", status_code=201)
+    async def sos(body: SosIn, request: Request) -> dict[str, Any]:
+        """Anyone can raise an SOS for an area: siren in the control room + phone push."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                emergency = swarm.raise_sos(body.zone, body.people, body.message.strip())
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        flush(swarm)
+        return {"id": emergency.id if emergency else None, "duplicate": emergency is None}
+
+    @app.post("/api/emergencies/{emergency_id}/ack", dependencies=[Depends(ops_guard)])
+    async def acknowledge(emergency_id: str, request: Request) -> dict[str, str]:
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            try:
+                swarm.acknowledge(_safe_id(emergency_id))
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"status": "acknowledged"}
+
+    @app.post("/api/emergencies/{emergency_id}/mobilize", dependencies=[Depends(ops_guard)])
+    async def mobilize(emergency_id: str, request: Request) -> dict[str, Any]:
+        """Send every available team to the emergency immediately."""
+        swarm = swarm_of(request)
+        async with swarm.lock:
+            await swarm.sync_clock()
+            try:
+                order = swarm.mobilize(_safe_id(emergency_id))
+            except UnknownZoneError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            teams = sorted({swarm.world.legs[lid].vehicle_id for lid in order.legs})
+        flush(swarm)
+        return {"order": order.id, "teams": teams}
 
     # --------------------------- Dashboard ---------------------------- #
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)

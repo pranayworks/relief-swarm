@@ -3,11 +3,6 @@
 "use strict";
 
 const POLL_MS = 2000;
-const SVG_NS = "http://www.w3.org/2000/svg";
-const BOUNDS = { latMin: 17.29, latMax: 17.515, lonMin: 78.33, lonMax: 78.585 };
-const VIEW = { w: 600, h: 560, pad: 30 };
-const PX_PER_KM = (VIEW.h - 2 * VIEW.pad) / ((BOUNDS.latMax - BOUNDS.latMin) * 111.2);
-const STORM_RADIUS_KM = 4;
 const ITEMS = ["water", "food", "medical", "blankets"];
 const ROAD_STYLE = {
   open: { stroke: "#7d8ea3", dash: "", width: 3 },
@@ -15,7 +10,6 @@ const ROAD_STYLE = {
   flooded: { stroke: "#4ea8ff", dash: "2 5", width: 4.5 },
   blocked: { stroke: "#ff5d5d", dash: "10 6", width: 3.5 },
 };
-const VEHICLE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
 const PHASE_TEXT = { idle: "Idle", to_pickup: "To pickup", to_dropoff: "Delivering" };
 const MODE_HINT = {
   drill: "Drill: a cloudburst crosses the city (1 min = 2 s). Agents act before and during flooding.",
@@ -23,7 +17,7 @@ const MODE_HINT = {
 };
 
 const $ = (id) => document.getElementById(id);
-const state = { zones: new Map(), roads: [], initialised: false, lastAlertTick: -1, vehicles: new Map(), mode: null };
+const state = { zones: new Map(), roads: [], initialised: false, lastAlertTick: -1, mode: null };
 
 // ------------------------------------------------------------------ helpers
 function el(tag, props = {}, children = []) {
@@ -37,17 +31,7 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-function svg(tag, attrs = {}) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
-  return node;
-}
 
-function project(lat, lon) {
-  const x = VIEW.pad + ((lon - BOUNDS.lonMin) / (BOUNDS.lonMax - BOUNDS.lonMin)) * (VIEW.w - 2 * VIEW.pad);
-  const y = VIEW.pad + ((BOUNDS.latMax - lat) / (BOUNDS.latMax - BOUNDS.latMin)) * (VIEW.h - 2 * VIEW.pad);
-  return [x, y];
-}
 
 const zoneName = (id) => state.zones.get(id)?.name ?? id;
 
@@ -90,125 +74,182 @@ function setStatus(message, kind = "") {
   node.className = `form-status ${kind}`;
 }
 
-// ------------------------------------------------------------------ map
-const map = $("map");
-const layers = {};
+// ------------------------------------------------------------------ real map (Leaflet)
+const CITY_CENTRE = [17.405, 78.46];
+const TILE_URL = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+const ROUTE_COLOUR = { truck: "#f5b83d", van: "#5eead4", boat: "#7cc4ff" };
+const geo = { shapes: {}, version: -1, provider: "straight" };
+const mapState = { map: null, roads: new Map(), zones: new Map(), storm: null, routes: null, vehicles: new Map(), lastGps: new Map() };
 
 function initMap() {
-  const defs = svg("defs");
-  const grad = svg("radialGradient", { id: "storm-grad" });
-  grad.append(svg("stop", { offset: "0%", "stop-color": "#4ea8ff", "stop-opacity": "0.5" }));
-  grad.append(svg("stop", { offset: "100%", "stop-color": "#4ea8ff", "stop-opacity": "0" }));
-  defs.append(grad);
-  map.append(defs);
-  for (const name of ["water", "storm", "roads", "zones", "vehicles"]) {
-    layers[name] = svg("g", { "aria-hidden": "true" });
-    map.append(layers[name]);
+  if (!window.L) { $("map").textContent = "Map library failed to load; see the tables below."; return; }
+  const map = L.map("map", { zoomControl: true, zoomSnap: 0.25 }).setView(CITY_CENTRE, 12);
+  L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, subdomains: "abcd", maxZoom: 19 }).addTo(map);
+  mapState.map = map;
+  mapState.routes = L.layerGroup().addTo(map);
+}
+
+async function ensureGeometry(version) {
+  if (version === geo.version) return;
+  try {
+    const data = await api("/api/geometry");
+    geo.shapes = data.shapes; geo.version = data.version; geo.provider = data.provider;
+    mapState.roads.forEach((line) => line.remove());
+    mapState.roads.clear();
+    const label = { google: "Google Maps Routes API", osrm: "OpenStreetMap (OSRM)", straight: "straight lines (offline)" };
+    $("road-source").textContent = `Road shapes and distances: ${label[geo.provider] || geo.provider}.`;
+  } catch { /* keep previous geometry */ }
+}
+
+function shapeFor(a, b) {
+  const forward = geo.shapes[`${a}|${b}`];
+  if (forward) return forward;
+  const backward = geo.shapes[`${b}|${a}`];
+  if (backward) return [...backward].reverse();
+  const za = state.zones.get(a), zb = state.zones.get(b);
+  return [[za.lat, za.lon], [zb.lat, zb.lon]];
+}
+
+function distKm([lat1, lon1], [lat2, lon2]) {
+  const dx = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180) * 111.32;
+  const dy = (lat2 - lat1) * 110.57;
+  return Math.hypot(dx, dy);
+}
+
+function bearing([lat1, lon1], [lat2, lon2]) {
+  const dx = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180);
+  const dy = lat2 - lat1;
+  return (Math.atan2(dx, dy) * 180) / Math.PI; // 0 = north, 90 = east
+}
+
+// Point a fraction t along a polyline, plus the heading and the remaining part of the line.
+function along(shape, t) {
+  const legs = [];
+  let total = 0;
+  for (let i = 1; i < shape.length; i += 1) { const d = distKm(shape[i - 1], shape[i]); legs.push(d); total += d; }
+  let goal = Math.max(0, Math.min(1, t)) * total;
+  for (let i = 0; i < legs.length; i += 1) {
+    if (goal <= legs[i] || i === legs.length - 1) {
+      const f = legs[i] ? Math.min(1, goal / legs[i]) : 0;
+      const a = shape[i], b = shape[i + 1];
+      const point = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      return { point, heading: bearing(a, b), rest: [point, ...shape.slice(i + 1)] };
+    }
+    goal -= legs[i];
   }
-}
-
-function drawWater(water) {
-  if (layers.water.childElementCount) return; // static: draw once
-  const points = water.musi.map(([lat, lon]) => project(lat, lon).join(",")).join(" ");
-  layers.water.append(svg("polyline", { points, fill: "none", stroke: "#2d6fb8", "stroke-width": 6, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.8 }));
-  const [lx, ly] = project(water.musi[1][0], water.musi[1][1]);
-  const river = svg("text", { x: lx, y: ly + 18, class: "water-label" });
-  river.textContent = "Musi river";
-  const lake = water.hussain_sagar;
-  const [hx, hy] = project(lake.lat, lake.lon);
-  layers.water.append(svg("circle", { cx: hx, cy: hy, r: lake.radius_km * PX_PER_KM, fill: "#2d6fb8", opacity: 0.75 }));
-  const lakeLabel = svg("text", { x: hx + 12, y: hy + 4, class: "water-label" });
-  lakeLabel.textContent = "Hussain Sagar";
-  layers.water.append(river, lakeLabel);
-}
-
-function drawStorm(storm) {
-  layers.storm.replaceChildren();
-  if (!storm) return;
-  const [x, y] = project(storm.lat, storm.lon);
-  layers.storm.append(svg("circle", { cx: x, cy: y, r: STORM_RADIUS_KM * PX_PER_KM * 2.4, fill: "url(#storm-grad)" }));
-  layers.storm.append(svg("circle", { cx: x, cy: y, r: 5, fill: "#4ea8ff" }));
+  return { point: shape[0], heading: 0, rest: shape };
 }
 
 function drawRoads(roads) {
-  layers.roads.replaceChildren();
   for (const road of roads) {
-    const a = state.zones.get(road.a);
-    const b = state.zones.get(road.b);
-    const [x1, y1] = project(a.lat, a.lon);
-    const [x2, y2] = project(b.lat, b.lon);
+    const key = `${road.a}|${road.b}`;
     const style = ROAD_STYLE[road.status] || ROAD_STYLE.open;
-    layers.roads.append(svg("line", {
-      x1, y1, x2, y2, stroke: style.stroke, "stroke-width": style.width,
-      "stroke-dasharray": style.dash, "stroke-linecap": "round",
-    }));
+    const opts = { color: style.stroke, weight: style.width, dashArray: style.dash || null, opacity: 0.85 };
+    let line = mapState.roads.get(key);
+    if (!line) {
+      line = L.polyline(shapeFor(road.a, road.b), opts).addTo(mapState.map);
+      line.bindTooltip(`${zoneName(road.a)} ↔ ${zoneName(road.b)} · ${road.km} km · ${road.status}`);
+      mapState.roads.set(key, line);
+    } else {
+      line.setStyle(opts);
+      line.setTooltipContent(`${zoneName(road.a)} ↔ ${zoneName(road.b)} · ${road.km} km · ${road.status}`);
+    }
   }
+}
+
+function supplierIcon() {
+  return L.divIcon({ className: "", html: el("div", { className: "sup-icon" }), iconSize: [14, 14] });
 }
 
 function drawZones(zones, suppliers) {
-  layers.zones.replaceChildren();
-  const supplierZones = new Set(suppliers.map((s) => s.zone));
+  const supplierZones = new Map(suppliers.map((s) => [s.zone, s.name]));
   for (const zone of zones) {
-    const [x, y] = project(zone.lat, zone.lon);
-    const r = 8 + zone.hazard * 14;
-    if (zone.predicted_hazard >= 0.8 && zone.hazard < 0.8) {
-      layers.zones.append(svg("circle", { cx: x, cy: y, r: r + 7, fill: "none", stroke: "#f5b83d", "stroke-width": 2.5, "stroke-dasharray": "5 4" }));
+    const latlng = [zone.lat, zone.lon];
+    let entry = mapState.zones.get(zone.id);
+    if (!entry) {
+      const circle = L.circle(latlng, { radius: 400 }).addTo(mapState.map);
+      circle.bindTooltip(zone.name, { permanent: true, direction: "right", className: "zone-tip", offset: [8, 0] });
+      const ring = L.circle(latlng, { radius: 1200, color: "#f5b83d", weight: 2, dashArray: "6 5", fill: false });
+      entry = { circle, ring };
+      if (supplierZones.has(zone.id)) {
+        L.marker(latlng, { icon: supplierIcon(), keyboard: false, title: supplierZones.get(zone.id) }).addTo(mapState.map);
+      }
+      mapState.zones.set(zone.id, entry);
     }
-    layers.zones.append(svg("circle", {
-      cx: x, cy: y, r, fill: "#4ea8ff", "fill-opacity": (0.12 + zone.hazard * 0.6).toFixed(2),
-      stroke: zone.shelter ? "#f97316" : "#4ea8ff", "stroke-width": zone.shelter ? 2.5 : 1,
-    }));
-    if (supplierZones.has(zone.id)) {
-      layers.zones.append(svg("rect", { x: x - 6, y: y - 6, width: 12, height: 12, fill: "#123", stroke: "#4ade80", "stroke-width": 2.5 }));
-    }
-    const label = svg("text", { x: x + 11, y: y - 9, class: "map-label" });
-    label.textContent = zone.name;
-    layers.zones.append(label);
+    entry.circle.setRadius(350 + zone.hazard * 900);
+    entry.circle.setStyle({
+      color: zone.shelter ? "#f97316" : "#4ea8ff", weight: zone.shelter ? 2.5 : 1,
+      fillColor: "#4ea8ff", fillOpacity: 0.12 + zone.hazard * 0.55,
+    });
+    const forecast = zone.predicted_hazard >= 0.8 && zone.hazard < 0.8;
+    if (forecast && !mapState.map.hasLayer(entry.ring)) entry.ring.addTo(mapState.map);
+    if (!forecast && mapState.map.hasLayer(entry.ring)) entry.ring.remove();
   }
 }
 
-function vehiclePosition(v) {
-  if (v.gps) return project(v.gps[0], v.gps[1]);
-  const from = state.zones.get(v.zone);
-  let [x, y] = project(from.lat, from.lon);
-  if (v.next) {
-    const to = state.zones.get(v.next);
-    const road = state.roads.find((r) => (r.a === v.zone && r.b === v.next) || (r.b === v.zone && r.a === v.next));
-    const t = road ? Math.min(1, v.progress_km / road.km) : 0;
-    const [x2, y2] = project(to.lat, to.lon);
-    x += (x2 - x) * t;
-    y += (y2 - y) * t;
+function drawStorm(storm) {
+  if (!storm) { mapState.storm?.remove(); mapState.storm = null; return; }
+  const latlng = [storm.lat, storm.lon];
+  if (!mapState.storm) {
+    mapState.storm = L.circle(latlng, { radius: 9000, color: "#4ea8ff", weight: 1, fillColor: "#4ea8ff", fillOpacity: 0.1, interactive: false }).addTo(mapState.map);
+  } else {
+    mapState.storm.setLatLng(latlng);
   }
-  return [x, y];
+}
+
+function vehicleIcon(v) {
+  const arrow = el("span", { className: "arrow", text: "➤" });
+  const box = el("div", { className: `veh-icon veh-${v.kind}` }, [arrow, el("b", { text: v.id })]);
+  return { icon: L.divIcon({ className: "veh-marker", html: box, iconSize: [70, 24], iconAnchor: [12, 12] }), box, arrow };
+}
+
+function vehiclePlacement(v) {
+  if (v.gps) {
+    const prev = mapState.lastGps.get(v.id);
+    const heading = prev && distKm(prev.point, v.gps) > 0.01 ? bearing(prev.point, v.gps) : prev?.heading ?? 0;
+    mapState.lastGps.set(v.id, { point: v.gps, heading });
+    const target = v.target ? state.zones.get(v.target) : null;
+    return { point: v.gps, heading, rest: target ? [v.gps, [target.lat, target.lon]] : [] };
+  }
+  const zone = state.zones.get(v.zone);
+  if (!v.next) return { point: [zone.lat, zone.lon], heading: null, rest: [] };
+  const road = state.roads.find((r) => (r.a === v.zone && r.b === v.next) || (r.b === v.zone && r.a === v.next));
+  return along(shapeFor(v.zone, v.next), road ? v.progress_km / road.km : 0);
 }
 
 function drawVehicles(vehicles) {
+  mapState.routes.clearLayers();
   const seen = new Set();
-  vehicles.forEach((v, i) => {
+  for (const v of vehicles) {
     seen.add(v.id);
-    let group = state.vehicles.get(v.id);
-    if (!group) {
-      group = svg("g", { class: "veh" });
-      const pulse = svg("circle", { r: 14, fill: "#4ade80", class: "gps-pulse", opacity: 0 });
-      const shape = v.kind === "boat"
-        ? svg("path", { d: "M-11 -3 L11 -3 L7 6 L-7 6 Z" })
-        : svg("rect", { x: -11, y: -7, width: 22, height: 14, rx: 3 });
-      shape.setAttribute("fill", VEHICLE_COLOUR[v.kind]);
-      shape.setAttribute("stroke", "#000");
-      const label = svg("text", { class: "veh-label", "text-anchor": "middle", y: 3 });
-      label.textContent = v.id.replace("-", "");
-      group.append(pulse, shape, label);
-      layers.vehicles.append(group);
-      state.vehicles.set(v.id, group);
+    const place = vehiclePlacement(v);
+    let entry = mapState.vehicles.get(v.id);
+    if (!entry) {
+      const { icon, box, arrow } = vehicleIcon(v);
+      const marker = L.marker(place.point, { icon, keyboard: false, zIndexOffset: 1000 }).addTo(mapState.map);
+      entry = { marker, box, arrow };
+      mapState.vehicles.set(v.id, entry);
+    } else {
+      entry.marker.setLatLng(place.point);
     }
-    const [x, y] = vehiclePosition(v);
-    const jitter = v.next || v.gps ? 0 : ((i % 3) - 1) * 9; // spread parked vehicles
-    group.style.transform = `translate(${x + jitter}px, ${y + (v.gps ? 0 : 13) + jitter}px)`;
-    group.setAttribute("opacity", v.phase === "idle" && !v.gps ? "0.55" : "1");
-    group.firstChild.setAttribute("opacity", v.gps ? "1" : "0");
-  });
-  for (const [id, group] of state.vehicles) {
-    if (!seen.has(id)) { group.remove(); state.vehicles.delete(id); }
+    entry.box.classList.toggle("veh-idle", v.phase === "idle");
+    entry.box.classList.toggle("veh-gps", Boolean(v.gps));
+    entry.arrow.style.visibility = place.heading === null ? "hidden" : "visible";
+    if (place.heading !== null) entry.arrow.style.transform = `rotate(${place.heading - 90}deg)`;
+    const task = v.target ? `${PHASE_TEXT[v.phase]}: ${zoneName(v.target)}` : "Idle";
+    entry.marker.bindTooltip(`${v.id} (${v.kind}) · ${task} · ${fmtItems(v.load)}${v.gps ? " · live GPS" : ""}`);
+    // Planned route: rest of the current road, then each remaining road to the target.
+    if (v.phase !== "idle" && (v.next || v.path.length || v.gps)) {
+      const line = [...place.rest];
+      for (let i = 0; i < v.path.length - 1; i += 1) line.push(...shapeFor(v.path[i], v.path[i + 1]).slice(1));
+      if (line.length > 1) {
+        L.polyline(line, { color: ROUTE_COLOUR[v.kind], weight: 3, dashArray: "4 6", opacity: 0.9, interactive: false }).addTo(mapState.routes);
+      }
+    }
+  }
+  for (const [id, entry] of mapState.vehicles) {
+    if (!seen.has(id)) { entry.marker.remove(); mapState.vehicles.delete(id); }
   }
 }
 
@@ -313,22 +354,31 @@ function initSelects(s) {
   $("r-road").replaceChildren(...s.roads.map((r) => el("option", {
     value: `${r.a}|${r.b}`, text: `${zoneName(r.a)} ↔ ${zoneName(r.b)}`,
   })));
+  $("sos-zone").replaceChildren(...zoneOptions((z) => z.shelter), ...zoneOptions((z) => !z.shelter));
   $("s-supplier").replaceChildren(...s.suppliers.map((sup) => el("option", { value: sup.id, text: sup.name })));
 }
 
-function render(s) {
+async function render(s) {
+  await ensureGeometry(s.roads_version);
   s.zones.forEach((z) => state.zones.set(z.id, z));
   state.roads = s.roads;
-  if (!state.initialised) initSelects(s);
+  if (!state.initialised) {
+    initSelects(s);
+    mapState.map?.invalidateSize();
+    mapState.map?.fitBounds(s.zones.map((z) => [z.lat, z.lon]), { padding: [30, 30] });
+  }
   renderMode(s.mode);
   renderMetrics(s);
-  drawWater(s.water);
-  drawStorm(s.storm);
-  drawRoads(s.roads);
-  drawZones(s.zones, s.suppliers);
-  drawVehicles(s.vehicles);
+  if (mapState.map) {
+    drawStorm(s.storm);
+    drawRoads(s.roads);
+    drawZones(s.zones, s.suppliers);
+    drawVehicles(s.vehicles);
+  }
   renderTables(s);
+  renderNeeds(s.needs, s.deliveries);
   renderEvents(s.events);
+  handleEmergencies(s.emergencies);
   if (s.sitrep && !$("sitrep").dataset.tick) showSitrep(s.sitrep);
   state.initialised = true;
 }
@@ -342,13 +392,90 @@ function showSitrep(report) {
   badge.textContent = report.source === "gemini" ? "Gemini" : "Rule-based";
 }
 
+// ------------------------------------------------------------------ needs board & delivery log
+function renderNeeds(needs, deliveries) {
+  const cell = (items) => el("td", { text: fmtItems(items) });
+  renderRows("needs-rows", needs.length ? needs.map((row) => el("tr", {}, [
+    el("th", { scope: "row", text: `${row.name} (${row.orders})` }),
+    cell(row.requested), cell(row.delivered), cell(row.in_transit), cell(row.still_needed),
+  ])) : [el("tr", {}, [el("td", { colspan: "5", className: "muted", text: "No needs recorded yet." })])]);
+  $("delivery-log").replaceChildren(...(deliveries.length ? deliveries.map((d) => el("li", { className: "ev-delivery" }, [
+    el("span", { className: "ev-tick", text: `${d.tick}′` }),
+    el("span", { className: "ev-agent", text: d.vehicle }),
+    el("span", { className: "ev-msg", text: `${fmtItems(d.items)} → ${d.to} (from ${d.from}, ${d.order})${d.note ? ` · “${d.note}”` : ""}` }),
+  ])) : [el("li", { className: "muted", text: "No deliveries reported yet." })]));
+}
+
+// ------------------------------------------------------------------ emergencies: siren, banner, notifications
+const alarm = { ctx: null, enabled: false, seen: new Set(), timer: null, active: null };
+
+function playSiren() {
+  if (!alarm.ctx) return;
+  const ctx = alarm.ctx;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sawtooth";
+  const t0 = ctx.currentTime;
+  for (let i = 0; i < 3; i += 1) { // wailing siren: three up-and-down sweeps
+    osc.frequency.setValueAtTime(620, t0 + i * 1.2);
+    osc.frequency.linearRampToValueAtTime(1250, t0 + i * 1.2 + 0.6);
+    osc.frequency.linearRampToValueAtTime(620, t0 + i * 1.2 + 1.2);
+  }
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(0.18, t0 + 0.05);
+  gain.gain.setValueAtTime(0.18, t0 + 3.5);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.6);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t0 + 3.7);
+}
+
+function enableAlerts() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (Ctx && !alarm.ctx) alarm.ctx = new Ctx();
+  alarm.ctx?.resume();
+  alarm.enabled = true;
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  const button = $("btn-enable-alerts");
+  button.setAttribute("aria-pressed", "true");
+  button.textContent = "🔔 Siren & alerts on";
+  playSiren(); // short test so the operator knows the sound works
+}
+
+function handleEmergencies(emergencies) {
+  const open = emergencies.filter((e) => !e.acknowledged);
+  for (const e of emergencies) {
+    if (alarm.seen.has(e.id)) continue;
+    alarm.seen.add(e.id);
+    if (!state.initialised || e.acknowledged) continue; // don't replay history on page load
+    if (alarm.enabled && "Notification" in window && Notification.permission === "granted") {
+      new Notification(`🚨 Emergency: ${e.zone_name}`, { body: e.message, tag: e.id, requireInteraction: true });
+    }
+    navigator.vibrate?.([400, 200, 400]);
+  }
+  const banner = $("emergency-banner");
+  if (!open.length) {
+    banner.hidden = true;
+    clearInterval(alarm.timer); alarm.timer = null; alarm.active = null;
+    return;
+  }
+  const top = open[0];
+  alarm.active = top;
+  banner.hidden = false;
+  $("emg-title").textContent = `🚨 EMERGENCY · ${top.zone_name}`;
+  $("emg-message").textContent = `${top.message} (minute ${top.tick}, ${top.kind})`;
+  $("emg-more").textContent = open.length > 1 ? `+${open.length - 1} more open: ${open.slice(1, 5).map((e) => e.zone_name).join(", ")}` : "";
+  $("btn-mobilize").textContent = top.mobilized ? "Teams mobilised ✓ (send more)" : `Mobilise all teams to ${top.zone_name}`;
+  if (alarm.enabled && !alarm.timer) { playSiren(); alarm.timer = setInterval(playSiren, 6000); }
+}
+
 // ------------------------------------------------------------------ polling
 let pollTimer = null;
 async function poll() {
   clearTimeout(pollTimer);
   if (!document.hidden) {
     try {
-      render(await api("/api/state"));
+      await render(await api("/api/state"));
     } catch {
       $("clock").textContent = "offline";
     }
@@ -465,6 +592,55 @@ function bindForms() {
     } catch (err) { setStatus(err.message, "error"); }
   }));
 
+  const sosForm = $("sos-form");
+  sosForm.addEventListener("submit", withBusy(sosForm.querySelector("button"), async () => {
+    try {
+      const res = await api("/api/sos", {
+        zone: $("sos-zone").value, people: Number.parseInt($("sos-people").value, 10) || 0, message: $("sos-msg").value.trim(),
+      });
+      setStatus(res.duplicate ? "An SOS for this area is already open." : `SOS ${res.id} raised: siren and phone alert sent.`, res.duplicate ? "" : "success");
+      sosForm.reset();
+      poll();
+    } catch (err) { setStatus(err.message, "error"); }
+  }));
+
+  const bulkForm = $("bulk-form");
+  bulkForm.addEventListener("submit", withBusy(bulkForm.querySelector("button"), async () => {
+    const text = $("bulk-text").value.trim();
+    const out = $("bulk-status");
+    if (text.length < 3) { out.textContent = "Paste at least one line."; out.className = "form-status error"; return; }
+    out.textContent = "Reading the list…"; out.className = "form-status";
+    try {
+      const res = await api("/api/orders/bulk", { text });
+      const made = res.created.map((o) => `${o.id} → ${zoneName(o.destination)} (${fmtItems(o.items)})`).join("; ");
+      const skipped = res.lines - res.created.length;
+      out.textContent = res.created.length
+        ? `Created ${res.created.length} order(s), sent to teams: ${made}.${skipped > 0 ? ` ${skipped} line(s) skipped (no area or quantity found).` : ""}`
+        : "No orders found. Each line needs an area and a quantity.";
+      out.className = `form-status ${res.created.length ? "success" : "error"}`;
+      if (res.created.length) $("bulk-text").value = "";
+      poll();
+    } catch (err) { out.textContent = err.message; out.className = "form-status error"; }
+  }));
+
+  $("btn-enable-alerts").addEventListener("click", enableAlerts);
+
+  const mobilizeBtn = $("btn-mobilize");
+  mobilizeBtn.addEventListener("click", withBusy(mobilizeBtn, async () => {
+    if (!alarm.active) return;
+    try {
+      const res = await api(`/api/emergencies/${encodeURIComponent(alarm.active.id)}/mobilize`, {});
+      setStatus(`Mobilised to ${alarm.active.zone_name}: ${res.teams.join(", ") || "queued until teams are free"} (${res.order}).`, "success");
+      poll();
+    } catch (err) { setStatus(err.message, "error"); }
+  }));
+
+  const ackBtn = $("btn-ack");
+  ackBtn.addEventListener("click", withBusy(ackBtn, async () => {
+    if (!alarm.active) return;
+    try { await api(`/api/emergencies/${encodeURIComponent(alarm.active.id)}/ack`, {}); poll(); } catch (err) { setStatus(err.message, "error"); }
+  }));
+
   const sitrepBtn = $("btn-sitrep");
   sitrepBtn.addEventListener("click", withBusy(sitrepBtn, async () => {
     $("sitrep").replaceChildren(el("p", { className: "muted", text: "Commander is assessing the situation…" }));
@@ -510,8 +686,10 @@ function bindForms() {
 }
 
 function resetView() {
-  state.vehicles.forEach((g) => g.remove());
-  state.vehicles.clear();
+  mapState.vehicles.forEach((entry) => entry.marker.remove());
+  mapState.vehicles.clear();
+  mapState.lastGps.clear();
+  alarm.seen.clear();
   state.lastAlertTick = -1;
   delete $("sitrep").dataset.tick;
   $("sitrep").replaceChildren(el("p", { className: "muted", text: "Scenario reset." }));

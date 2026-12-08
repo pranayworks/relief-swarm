@@ -30,7 +30,8 @@ from app.data import (
     TELUGU_NAMES,
     nearest_node,
 )
-from app.models import ITEM_TYPES, Order, OrderIn, OrderStatus, Priority, VehiclePhase
+from app.models import ITEM_TYPES, Emergency, Order, OrderIn, OrderStatus, Priority, VehiclePhase
+from app.roads import RoadGeometry
 from app.world import World
 
 _PRIORITY = {"critical": Priority.CRITICAL, "high": Priority.HIGH, "normal": Priority.NORMAL}
@@ -48,6 +49,7 @@ class Swarm:
         self._live_fetch = settings.live_weather if live_weather is None else live_weather
         self.mode = mode or settings.mode
         self.lock = asyncio.Lock()
+        self.roads = RoadGeometry()
         self._build()
 
     @property
@@ -60,6 +62,8 @@ class Swarm:
 
     def _build(self) -> None:
         self.world = World.seed(initial_wetness=DRILL_INITIAL_WETNESS if self.drill else 0.0)
+        self.roads.straight(self.world.nodes, self.world.edges)
+        self.roads.apply_km(self.world.edges)
         self.weather = WeatherAgent(
             self.world, drill=self.drill, live_fetch=self._live_fetch, ttl_seconds=self.settings.weather_ttl_seconds
         )
@@ -165,11 +169,105 @@ class Swarm:
         self.fleet.apply_gps(vehicle, lat, lon, zone_id)
         return zone_id
 
-    def confirm_arrival(self, vehicle_id: str) -> bool:
+    def confirm_arrival(self, vehicle_id: str, delivered: dict[str, int] | None = None, note: str = "") -> bool:
         vehicle = self.world.vehicles.get(vehicle_id)
         if vehicle is None:
             raise UnknownZoneError(f"unknown vehicle '{vehicle_id}'")
-        return self.fleet.confirm_arrival(vehicle)
+        ok = self.fleet.confirm_arrival(vehicle, delivered=delivered, note=note)
+        if ok:
+            self.dispatch.step()  # re-send any reported shortfall straight away
+        return ok
+
+    # ------------------------------------------------------------------ #
+    # Emergencies
+    # ------------------------------------------------------------------ #
+    def _emergency(self, emergency_id: str) -> Emergency:
+        for emergency in self.world.emergencies:
+            if emergency.id == emergency_id:
+                return emergency
+        raise UnknownZoneError(f"unknown emergency '{emergency_id}'")
+
+    def raise_sos(self, zone: str, people: int, message: str) -> Emergency | None:
+        if zone not in self.world.nodes:
+            raise UnknownZoneError(f"unknown zone '{zone}'")
+        name = self.world.nodes[zone].name
+        text = f"SOS from {name}" + (f": {people} people" if people else "") + (f". {message}" if message else ".")
+        return self.world.raise_emergency(zone, "sos", text)
+
+    def acknowledge(self, emergency_id: str) -> None:
+        emergency = self._emergency(emergency_id)
+        emergency.acknowledged = True
+        self.world.log("Swarm", "report", f"{emergency.id} acknowledged by control room.")
+
+    def mobilize(self, emergency_id: str) -> Order:
+        """Send every available team to an emergency with a critical relief load."""
+        emergency = self._emergency(emergency_id)
+        diverted = self._divert_for_emergency()
+        idle = [v for v in self.world.vehicles.values() if v.phase is VehiclePhase.IDLE]
+        capacity = max(120, sum(v.capacity for v in idle))
+        load = {"medical": capacity * 3 // 10, "water": capacity // 2, "food": capacity // 5}
+        order = self._place_order(
+            OrderIn(
+                destination=emergency.zone,
+                items=load,
+                priority="critical",
+                notes=f"MOBILISATION for {emergency.id}: {emergency.message}"[:280],
+            )
+        )
+        emergency.mobilized = emergency.acknowledged = True
+        self.dispatch.step(max_legs=len(self.world.vehicles) * 2)  # every team, right now
+        teams = sorted({self.world.legs[lid].vehicle_id for lid in order.legs})
+        name = self.world.nodes[emergency.zone].name
+        extra = f" (diverted from routine jobs: {', '.join(diverted)})" if diverted else ""
+        self.world.log("Swarm", "alert", f"ALL TEAMS MOBILISED to {name}: {', '.join(teams) or 'queued'}{extra}.")
+        self.world.notify(f"Teams mobilised: {name}", f"{len(teams)} team(s) sent to {name} for {emergency.id}.")
+        return order
+
+    def _divert_for_emergency(self) -> list[str]:
+        """Free vehicles still driving to a pickup for non-critical work (no cargo on board).
+
+        Their reserved stock goes back to the supplier and the items back onto
+        the original order, which the swarm re-dispatches once teams are free.
+        """
+        w = self.world
+        diverted = []
+        for vehicle in w.vehicles.values():
+            leg = w.legs.get(vehicle.leg_id or "")
+            if vehicle.phase is not VehiclePhase.TO_PICKUP or leg is None:
+                continue
+            order = w.orders[leg.order_id]
+            if order.priority is Priority.CRITICAL:
+                continue
+            supplier = w.suppliers[leg.supplier_id]
+            for item, qty in leg.items.items():
+                supplier.stock[item] = supplier.stock.get(item, 0) + qty
+                order.remaining[item] = order.remaining.get(item, 0) + qty
+            order.legs.remove(leg.id)
+            order.status = OrderStatus.PENDING
+            del w.legs[leg.id]
+            self.fleet.release(vehicle)
+            diverted.append(vehicle.id)
+        return diverted
+
+    def create_bulk(self, drafts: list[dict[str, Any]]) -> list[Order]:
+        orders = []
+        for draft in drafts:
+            try:
+                req = OrderIn(
+                    destination=draft["destination"],
+                    items=draft["items"],
+                    priority=draft["priority"],
+                    notes=draft.get("notes", ""),
+                )
+            except ValueError:
+                continue
+            orders.append(self._place_order(req))
+        self.dispatch.step()
+        return orders
+
+    def drain_outbox(self) -> list[dict[str, str]]:
+        pending, self.world.outbox = self.world.outbox, []
+        return pending
 
     async def situation_report(self) -> dict[str, Any]:
         report = await self.commander.situation_report()
@@ -258,6 +356,7 @@ class Swarm:
                     "capacity": v.capacity,
                     "zone": v.node_id,
                     "next": v.path[0] if v.path else None,
+                    "path": list(v.path),
                     "progress_km": round(v.progress_km, 2),
                     "phase": v.phase.value,
                     "target": v.target,
@@ -313,4 +412,69 @@ class Swarm:
             ][::-1],
             "sitrep": self._sitrep,
             "item_types": list(ITEM_TYPES),
+            "roads_version": self.roads.version,
+            "road_provider": self.roads.provider,
+            "emergencies": [
+                {
+                    "id": e.id,
+                    "zone": e.zone,
+                    "zone_name": w.nodes[e.zone].name,
+                    "kind": e.kind,
+                    "message": e.message,
+                    "tick": e.tick,
+                    "acknowledged": e.acknowledged,
+                    "mobilized": e.mobilized,
+                }
+                for e in sorted(w.emergencies, key=lambda e: (e.acknowledged, -e.tick))[:20]
+            ],
+            "needs": self.needs_by_zone(),
+            "deliveries": self.delivery_log(),
         }
+
+    def needs_by_zone(self) -> list[dict[str, Any]]:
+        """Per area: requested, delivered, on the way, and still needed (not yet assigned)."""
+        w = self.world
+        table: dict[str, dict[str, Any]] = {}
+        for order in w.orders.values():
+            row = table.setdefault(
+                order.destination,
+                {
+                    "zone": order.destination,
+                    "name": w.nodes[order.destination].name,
+                    "requested": {},
+                    "delivered": {},
+                    "in_transit": {},
+                    "still_needed": {},
+                    "orders": 0,
+                },
+            )
+            row["orders"] += 1
+            for key, source in (
+                ("requested", order.requested),
+                ("delivered", order.delivered),
+                ("still_needed", order.remaining),
+            ):
+                for item, qty in source.items():
+                    if qty:
+                        row[key][item] = row[key].get(item, 0) + qty
+            for leg in (w.legs[lid] for lid in order.legs if not w.legs[lid].delivered):
+                for item, qty in leg.items.items():
+                    row["in_transit"][item] = row["in_transit"].get(item, 0) + qty
+        return sorted(table.values(), key=lambda r: -sum(r["still_needed"].values()) - sum(r["in_transit"].values()))
+
+    def delivery_log(self, limit: int = 40) -> list[dict[str, Any]]:
+        w = self.world
+        done = sorted((leg for leg in w.legs.values() if leg.delivered), key=lambda leg: -(leg.delivered_tick or 0))
+        return [
+            {
+                "leg": leg.id,
+                "order": leg.order_id,
+                "tick": leg.delivered_tick,
+                "vehicle": leg.vehicle_id,
+                "from": w.suppliers[leg.supplier_id].name,
+                "to": w.nodes[w.orders[leg.order_id].destination].name,
+                "items": leg.delivered_items,
+                "note": leg.note,
+            }
+            for leg in done[:limit]
+        ]

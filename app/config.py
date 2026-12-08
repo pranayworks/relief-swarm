@@ -41,6 +41,12 @@ class Settings:
     live_seconds_per_tick: float = 60.0  # live mode runs in real time
     ops_access_code: str | None = None  # optional: protects control-room actions
     driver_access_code: str | None = None  # optional: protects driver GPS updates
+    ntfy_topic: str | None = None  # phone push via the ntfy app (secret topic name)
+    ntfy_server: str = "https://ntfy.sh"
+    public_url: str | None = None  # dashboard link opened from phone notifications
+    google_maps_api_key: str | None = None  # optional: Google Routes API road geometry
+    load_road_geometry: bool = True
+    background_tick_seconds: float = 0.0  # >0: keep the swarm running with nobody watching
 
     @property
     def ai_enabled(self) -> bool:
@@ -62,6 +68,12 @@ def load_settings() -> Settings:
         live_seconds_per_tick=_env_float("LIVE_SECONDS_PER_TICK", 60.0),
         ops_access_code=os.getenv("OPS_ACCESS_CODE") or None,
         driver_access_code=os.getenv("DRIVER_ACCESS_CODE") or None,
+        ntfy_topic=os.getenv("NTFY_TOPIC") or None,
+        ntfy_server=os.getenv("NTFY_SERVER", "https://ntfy.sh").rstrip("/"),
+        public_url=os.getenv("PUBLIC_URL") or None,
+        google_maps_api_key=os.getenv("GOOGLE_MAPS_API_KEY") or None,
+        load_road_geometry=_env_bool("LOAD_ROAD_GEOMETRY", True),
+        background_tick_seconds=_env_float("BACKGROUND_TICK_SECONDS", 10.0),
     )
 
 

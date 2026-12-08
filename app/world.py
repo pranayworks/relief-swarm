@@ -6,7 +6,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from app import data
-from app.models import Edge, Event, Leg, Node, Order, Supplier, Vehicle
+from app.models import Edge, Emergency, Event, Leg, Node, Order, Supplier, Vehicle
 
 MAX_EVENTS = 300
 
@@ -22,6 +22,8 @@ class World:
     events: deque[Event] = field(default_factory=lambda: deque(maxlen=MAX_EVENTS))
     tick: int = 0
     counters: dict[str, int] = field(default_factory=dict)
+    emergencies: list[Emergency] = field(default_factory=list)
+    outbox: list[dict[str, str]] = field(default_factory=list)  # phone notifications to send
     _adjacency: dict[str, list[Edge]] = field(default_factory=dict, repr=False)
     _seq: dict[str, int] = field(default_factory=dict, repr=False)
 
@@ -57,6 +59,22 @@ class World:
 
     def count(self, key: str, amount: int = 1) -> None:
         self.counters[key] = self.counters.get(key, 0) + amount
+
+    def notify(self, title: str, message: str, *, urgent: bool = False) -> None:
+        self.outbox.append({"title": title, "message": message, "priority": "urgent" if urgent else "default"})
+        del self.outbox[:-50]  # never let an unreachable push service grow memory
+
+    def raise_emergency(self, zone: str, kind: str, message: str) -> Emergency | None:
+        """Open an emergency (siren + phone push) unless one is already active for this zone and kind."""
+        for existing in self.emergencies:
+            if existing.zone == zone and existing.kind == kind and not existing.acknowledged:
+                return None
+        emergency = Emergency(id=self.next_id("EMG"), zone=zone, kind=kind, message=message, tick=self.tick)
+        self.emergencies.append(emergency)
+        del self.emergencies[:-100]
+        self.log("Swarm", "emergency", f"EMERGENCY {emergency.id}: {message}")
+        self.notify(f"EMERGENCY: {self.nodes[zone].name}", message, urgent=True)
+        return emergency
 
     def log(self, agent: str, kind: str, message: str) -> None:
         self.events.append(Event(tick=self.tick, agent=agent, kind=kind, message=message))

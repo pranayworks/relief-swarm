@@ -43,34 +43,78 @@ async function loadVehicles() {
   refreshTask();
 }
 
+let renderedKey = "";
+
 async function refreshTask() {
   if (!vehicleId()) return;
   try {
     const task = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}`);
+    const key = task.job ? `${task.job.order}|${task.phase}|${JSON.stringify(task.job.items)}` : `idle|${task.id}`;
+    const route = task.cut_off
+      ? "No safe road right now (flooding ahead). Hold position; you will be rerouted automatically."
+      : [task.zone, ...task.directions].join(" → ");
+    if (key === renderedKey) { // keep what the driver is typing; refresh live fields only
+      const live = $("live-route");
+      if (live) live.textContent = route;
+      const here = $("live-zone");
+      if (here) here.textContent = `${task.zone}${task.tracked ? " (live GPS)" : ""}`;
+      return;
+    }
+    renderedKey = key;
     const box = $("job");
+    $("btn-arrive").hidden = !task.job || task.phase === "to_dropoff";
     if (!task.job) {
       box.replaceChildren(el("p", { text: `${task.id} is idle at ${task.zone}. Stand by: the swarm will assign you automatically.` }));
       return;
     }
-    const step = task.phase === "to_pickup" ? `Go to ${task.job.pickup} to collect supplies` : `Deliver to ${task.job.dropoff}`;
+    const pickup = task.phase === "to_pickup";
+    $("btn-arrive").textContent = "Confirm pickup";
     const items = Object.entries(task.job.items).map(([k, q]) => `${q} ${k}`).join(", ");
-    box.replaceChildren(
-      el("p", { className: "job-step", text: step }),
+    const parts = [
+      el("p", { className: "job-step", text: pickup ? `Go to ${task.job.pickup} to collect supplies` : `Deliver to ${task.job.dropoff}` }),
       el("dl", { className: "job-list" }, [
         el("dt", { text: "Order" }), el("dd", { text: `${task.job.order} (${task.job.priority})` }),
         el("dt", { text: "Cargo" }), el("dd", { text: items }),
-        el("dt", { text: "You are at" }), el("dd", { text: `${task.zone}${task.tracked ? " (live GPS)" : ""}` }),
-        el("dt", { text: "Safe route" }), el("dd", {
-          text: task.cut_off
-            ? "No safe road right now (flooding ahead). Hold position; you will be rerouted automatically."
-            : [task.zone, ...task.directions].join(" → "),
-        }),
+        el("dt", { text: "You are at" }), el("dd", { id: "live-zone", text: `${task.zone}${task.tracked ? " (live GPS)" : ""}` }),
+        el("dt", { text: "Safe route" }), el("dd", { id: "live-route", text: route }),
       ]),
       el("p", { className: "muted small", text: `Why you: ${task.job.reason}` }),
-    );
+    ];
+    if (!pickup) parts.push(deliveryForm(task.job.items));
+    box.replaceChildren(...parts);
   } catch (err) {
     $("job").replaceChildren(el("p", { className: "muted", text: err.message }));
   }
+}
+
+function deliveryForm(items) {
+  const fields = Object.entries(items).map(([item, qty]) => el("div", { className: "field" }, [
+    el("label", { for: `d-${item}`, text: `${item} handed over` }),
+    el("input", { id: `d-${item}`, type: "number", min: "0", max: String(qty), value: String(qty), inputmode: "numeric", "data-item": item }),
+  ]));
+  const form = el("form", { className: "deliver-form", novalidate: "" }, [
+    el("h3", { className: "wide", text: "3. Submit delivery report" }),
+    ...fields,
+    el("div", { className: "field wide" }, [
+      el("label", { for: "d-note", text: "Note (people served, problems, anything short)" }),
+      el("input", { id: "d-note", type: "text", maxlength: "280" }),
+    ]),
+    el("button", { type: "submit", className: "btn btn-primary wide", text: "Submit delivery" }),
+  ]);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const delivered = {};
+    form.querySelectorAll("input[data-item]").forEach((input) => {
+      delivered[input.dataset.item] = Math.max(0, Math.min(Number(input.max), Number.parseInt(input.value, 10) || 0));
+    });
+    try {
+      await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/arrive`, { items: delivered, note: $("d-note").value.trim() });
+      status("Delivery submitted. Thank you! Any shortfall will be re-sent automatically.", "success");
+      renderedKey = "";
+      refreshTask();
+    } catch (err) { status(err.message, "error"); }
+  });
+  return form;
 }
 
 async function sendFix(position) {
@@ -113,7 +157,8 @@ function toggleSharing(event) {
 async function confirmArrival() {
   try {
     const res = await call(`/api/vehicles/${encodeURIComponent(vehicleId())}/arrive`, {});
-    status(res.confirmed ? "Arrival confirmed. Check your next step below." : "No active job to confirm.", res.confirmed ? "success" : "");
+    status(res.confirmed ? "Pickup confirmed. Now deliver: see your route below." : "No active job to confirm.", res.confirmed ? "success" : "");
+    renderedKey = "";
     refreshTask();
   } catch (err) { status(err.message, "error"); }
 }
@@ -121,7 +166,7 @@ async function confirmArrival() {
 document.addEventListener("DOMContentLoaded", () => {
   $("setup-form").addEventListener("submit", toggleSharing);
   $("btn-arrive").addEventListener("click", confirmArrival);
-  $("vehicle").addEventListener("change", refreshTask);
+  $("vehicle").addEventListener("change", () => { renderedKey = ""; refreshTask(); });
   loadVehicles().catch((err) => status(err.message, "error"));
   setInterval(() => { if (!document.hidden) refreshTask(); }, TASK_POLL_MS);
 });

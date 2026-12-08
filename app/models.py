@@ -115,6 +115,9 @@ class Leg:
     items: dict[str, int]
     delivered: bool = False
     reason: str = ""  # human-readable explanation of why this plan was chosen
+    delivered_items: dict[str, int] = field(default_factory=dict)  # what the team actually handed over
+    delivered_tick: int | None = None
+    note: str = ""  # ground team's delivery report
 
 
 @dataclass
@@ -130,6 +133,17 @@ class Order:
     status: OrderStatus = OrderStatus.PENDING
     legs: list[str] = field(default_factory=list)
     delivered_tick: int | None = None
+
+
+@dataclass
+class Emergency:
+    id: str
+    zone: str
+    kind: str  # flood | sos | field
+    message: str
+    tick: int
+    acknowledged: bool = False
+    mobilized: bool = False
 
 
 @dataclass
@@ -170,6 +184,28 @@ class ParseIn(BaseModel):
 class HazardIn(BaseModel):
     node_id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
     severity: float = Field(ge=0.0, le=1.0)
+
+
+class SosIn(BaseModel):
+    zone: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    people: int = Field(default=0, ge=0, le=100_000)
+    message: str = Field(default="", max_length=280)
+
+
+class BulkIn(BaseModel):
+    text: str = Field(min_length=3, max_length=4000)
+
+
+class DeliveryIn(BaseModel):
+    items: dict[ItemType, int] | None = None  # omitted = delivered exactly as loaded
+    note: str = Field(default="", max_length=280)
+
+    @field_validator("items")
+    @classmethod
+    def _non_negative(cls, value: dict[str, int] | None) -> dict[str, int] | None:
+        if value is not None and any(q < 0 or q > 5000 for q in value.values()):
+            raise ValueError("delivered quantities must be between 0 and 5000")
+        return value
 
 
 class ModeIn(BaseModel):

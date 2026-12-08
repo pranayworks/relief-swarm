@@ -133,7 +133,7 @@ class WeatherAgent(Agent):
             node.water_level += rain * RAIN_TO_WATER * (0.3 + node.base_flood_risk)
             node.water_level -= DRAINAGE_PER_TICK * (1.2 - node.base_flood_risk)
             node.water_level = max(0.0, min(1.2, node.water_level))
-            self._report_crossing(node.name, before, node.hazard)
+            self._report_crossing(node, before)
             self._forecast(node)
 
     def _forecast(self, node: Node) -> None:
@@ -154,12 +154,19 @@ class WeatherAgent(Agent):
                     f"Forecast: {node.name} likely to flood within ~{self.lookahead} min "
                     f"({node.forecast_mm:.0f} mm expected). Pre-positioning advised.",
                 )
+                self.world.notify(
+                    f"Flood forecast: {node.name}",
+                    f"{node.name} likely to flood within ~{self.lookahead} min "
+                    f"({node.forecast_mm:.0f} mm rain expected).",
+                )
         elif node.predicted_hazard < WARNING_LEVEL:
             self._forecast_flagged.discard(node.id)
 
-    def _report_crossing(self, name: str, before: float, after: float) -> None:
+    def _report_crossing(self, node: Node, before: float) -> None:
+        name, after = node.name, node.hazard
         if before < FLOOD_LEVEL <= after:
             self.report("alert", f"{name} is FLOODED (hazard {after:.2f}). Roads closed to trucks.")
+            self.world.raise_emergency(node.id, "flood", f"{name} is flooded. Roads closed to trucks; boats required.")
         elif before < WARNING_LEVEL <= after:
             self.report("warning", f"{name} water rising (hazard {after:.2f}). Routes marked risky.")
         elif after < WARNING_LEVEL <= before:
@@ -170,4 +177,4 @@ class WeatherAgent(Agent):
         before = node.hazard
         node.water_level = severity
         self.report("report", f"Field report: {node.name} hazard set to {severity:.2f}.")
-        self._report_crossing(node.name, before, node.hazard)
+        self._report_crossing(node, before)
