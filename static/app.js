@@ -1029,7 +1029,7 @@ async function sendNearestVolunteer(item, task) {
 function renderIncoming(items) {
   const fresh = items.filter((i) => !i.done);
   $("incoming-badge").textContent = `${fresh.length} need action`;
-  const badge = $("badge-overview");
+  const badge = $("badge-inbox");
   if (badge) { badge.hidden = fresh.length === 0; badge.textContent = String(fresh.length); }
   for (const i of items) {
     const key = `${i.type}:${i.id}:${i.tick}`;
@@ -1095,7 +1095,7 @@ function drawThread(thread) {
 
 async function openChat(id) {
   chat.open = id;
-  setView("overview");
+  setView("inbox");
   $("chat-input").disabled = false; $("chat-send").disabled = false;
   const thread = chat.threads.find((t) => t.id === id);
   renderChats(chat.threads);
@@ -1171,7 +1171,7 @@ function openPanel(key) {
 }
 
 // ------------------------------------------------------------------ pages (sidebar) & theme
-const VIEW_TITLES = { overview: "Overview", operations: "Operations", public: "Shelters & public", fleet: "Fleet & supplies", insights: "AI & activity" };
+const VIEW_TITLES = { overview: "Overview", inbox: "Inbox & chat", stats: "Weather & stats", operations: "Operations", public: "Shelters & public", fleet: "Fleet & supplies", insights: "AI & activity" };
 
 function setView(view) {
   if (!VIEW_TITLES[view]) view = "overview";
@@ -1200,8 +1200,8 @@ const TOUR = [
     text: "Trucks, vans, boats and purple drones move in real time; arrows show their direction. Blue areas are flooding. Seven AI agents plan every route around the water." },
   { view: "operations", target: '[data-key="request"]', title: "3. Ask for supplies in any language",
     text: "Type or speak a need in English, Telugu, Hindi or Urdu. The agents pick the depot, the vehicle and the safest road, and explain why." },
-  { view: "overview", target: "#comms", title: "4. Talk to every team",
-    text: "See what drivers report, send one message to all teams or to one vehicle, and use one-tap replies. Emergencies appear as a red banner and a quiet notification." },
+  { view: "inbox", target: '[data-key="incoming"]', title: "4. Answer the public",
+    text: "Inbox & chat lists every SOS, citizen order, missing person and chat. Send the nearest team or volunteer in one click, and reply to people in the chat. Team comms stay on the right." },
   { view: "public", target: '[data-key="missing"]', title: "5. Help the public",
     text: "SOS (even by plain SMS with no internet), shelters, missing people, volunteers and multilingual SMS alerts. Share the Citizen help page link from the sidebar." },
   { view: "overview", target: "#btn-download", title: "6. Download the report",

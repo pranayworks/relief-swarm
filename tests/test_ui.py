@@ -95,7 +95,7 @@ def test_dashboard_has_navigation_views_and_themes():
     html = (STATIC / "index.html").read_text()
     css = (STATIC / "styles.css").read_text()
     views = set(re.findall(r'data-view-btn="([a-z]+)"', html))
-    assert views == {"overview", "operations", "public", "fleet", "insights"}
+    assert views == {"overview", "inbox", "stats", "operations", "public", "fleet", "insights"}
     for view in views:
         assert f'data-view="{view}"' in html
     assert 'id="btn-theme"' in html

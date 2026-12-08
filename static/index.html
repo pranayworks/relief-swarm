@@ -22,6 +22,8 @@
     </div>
     <ul class="nav-list">
       <li><button type="button" class="nav-item" data-view-btn="overview" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#grid"/></svg><span>Overview</span><span class="nav-badge" id="badge-overview" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="inbox" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Inbox &amp; chat</span><span class="nav-badge" id="badge-inbox" hidden></span></button></li>
+      <li><button type="button" class="nav-item" data-view-btn="stats" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#cloud-sun"/></svg><span>Weather &amp; stats</span><span class="nav-badge" id="badge-stats" hidden></span></button></li>
       <li><button type="button" class="nav-item" data-view-btn="operations" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#clipboard"/></svg><span>Operations</span><span class="nav-badge" id="badge-operations" hidden></span></button></li>
       <li><button type="button" class="nav-item" data-view-btn="public" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#megaphone"/></svg><span>Shelters &amp; public</span><span class="nav-badge" id="badge-public" hidden></span></button></li>
       <li><button type="button" class="nav-item" data-view-btn="fleet" aria-current="false"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#truck"/></svg><span>Fleet &amp; supplies</span><span class="nav-badge" id="badge-fleet" hidden></span></button></li>
@@ -91,13 +93,13 @@
     </section>
     <h2 class="view-title" id="view-title">Overview</h2>
     <div class="views">
-      <section data-view="overview" class="panel" data-key="incoming" aria-labelledby="incoming-title">
+      <section data-view="inbox" class="panel" data-key="incoming" aria-labelledby="incoming-title">
         <div class="panel-head"><h2 id="incoming-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>Incoming from the public</span></h2><span class="badge" id="incoming-badge">0 new</span></div>
         <p class="hint">SOS, citizen orders, missing people and chats. Send the nearest team or volunteer in one click.</p>
         <ul id="incoming-rows" class="incoming-list" aria-live="polite"></ul>
       </section>
 
-      <section data-view="overview" class="panel" data-key="chat" aria-labelledby="chat-title">
+      <section data-view="inbox" class="panel" data-key="chat" aria-labelledby="chat-title">
         <div class="panel-head"><h2 id="chat-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#headset"/></svg><span>Chat with people</span></h2><span class="badge" id="chat-badge">0 unread</span></div>
         <div class="chat-box">
           <ul id="chat-threads" class="chat-threads" aria-label="Conversations"></ul>
@@ -177,7 +179,7 @@
         </details>
       </section>
 
-      <section data-view="overview" class="panel wide" data-key="weather" aria-labelledby="wx-title">
+      <section data-view="stats" class="panel wide" data-key="weather" aria-labelledby="wx-title">
       <div class="panel-head"><h2 id="wx-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#cloud"/></svg><span>Weather now · <span id="wx-city">Hyderabad</span></span></h2></div>
       <div class="weather-bar">
       <div class="wx-now">
@@ -200,7 +202,7 @@
       </div>
     </section>
 
-      <section data-view="overview" class="panel wide" data-key="metrics" aria-labelledby="metrics-title">
+      <section data-view="stats" class="panel wide" data-key="metrics" aria-labelledby="metrics-title">
       <div class="panel-head"><h2 id="metrics-title"><svg class="ic ic-title" aria-hidden="true"><use href="/static/icons.svg#chart"/></svg><span>Key numbers</span></h2></div>
       <div class="metrics">
       <div class="metric"><span class="metric-value" id="m-flooded">0</span><span class="metric-label">Flooded zones</span></div>
