@@ -1,0 +1,15 @@
+# Netlify hosts static files only; the ReliefSwarm API and agents run on a
+# Python server (Render). Netlify forwards every request to that server, so
+# the Netlify URL serves the full live app.
+[build]
+  publish = "static"
+  command = "echo 'Proxying to the ReliefSwarm server on Render'"
+
+[build.environment]
+  PYTHON_VERSION = "3.12"
+
+[[redirects]]
+  from = "/*"
+  to = "https://relief-swarm.onrender.com/:splat"
+  status = 200
+  force = true
